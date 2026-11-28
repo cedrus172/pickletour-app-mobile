@@ -1,6 +1,7 @@
-// Sơ đồ dạng DANH SÁCH (điện thoại): chọn vòng → danh sách trận đánh số, nền theo trạng thái
-// (xanh lục đã đấu / cam đang đấu / vàng sẵn sàng / xám chưa diễn ra), đủ avatar VĐV như thẻ sơ đồ,
-// mỗi trận có Video · Diễn biến · Chia sẻ. Dùng cho sơ đồ gộp Playoff + Knockout, Knockout, Playoff.
+// Sơ đồ dạng DANH SÁCH (theo mẫu docs/mockups/bracket-list/styleC-fresh-light.png, có bản sáng + tối):
+// tab vòng 2 dòng → thẻ trận bo tròn, nền theo trạng thái (xanh nhạt đã đấu / cam nhạt đang đấu),
+// đủ avatar VĐV, tỉ số lớn, chân thẻ Video | Diễn biến | Chia sẻ.
+// Dùng cho sơ đồ gộp Playoff + Knockout, Knockout, Playoff. Bản web: frontend/.../BracketMatchList.jsx
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -11,7 +12,6 @@ import {
   hasVideoOf,
   matchCodeOf,
   readTeam,
-  rgba,
   scoreForSide,
   statusMetaOf,
   timeShort,
@@ -39,25 +39,70 @@ type Props = {
 
 const SITE = "https://pickletour.vn";
 
+// Bảng màu theo mẫu C — bản sáng và bản tối cùng bố cục.
+const PALETTE = {
+  light: {
+    card: "#FFFFFF",
+    border: "#E3E8EF",
+    text: "#0F172A",
+    sub: "#64748B",
+    divider: "#EDF1F6",
+    blue: "#1466F2",
+    segBg: "#FFFFFF",
+    tabBg: "#FFFFFF",
+    win: "#3E9B13",
+    winRing: "#A3D95B",
+    doneBg: "#F4FBEC",
+    doneBorder: "#CFE9B4",
+    doneFg: "#3E8E12",
+    live: "#F97316",
+    liveBg: "#FFF6EE",
+    liveBorder: "#F9D2B0",
+    plannedFg: "#64748B",
+    shadow: 0.07,
+  },
+  dark: {
+    card: "#0F1E33",
+    border: "rgba(148,163,184,0.22)",
+    text: "#EAF2FF",
+    sub: "#94A3B8",
+    divider: "rgba(148,163,184,0.16)",
+    blue: "#3B82F6",
+    segBg: "#0F1E33",
+    tabBg: "#0F1E33",
+    win: "#A3E635",
+    winRing: "#84CC16",
+    doneBg: "#122A22",
+    doneBorder: "rgba(132,204,22,0.38)",
+    doneFg: "#A3E635",
+    live: "#FB923C",
+    liveBg: "#2A1D17",
+    liveBorder: "rgba(249,115,22,0.5)",
+    plannedFg: "#94A3B8",
+    shadow: 0,
+  },
+};
+type Pal = typeof PALETTE.light;
+
 // Trận có thật (bỏ ô trống / trận Miễn đấu tự xong) — dùng cho bộ đếm "x/y trận xong".
 const isByeSide = (seed: any) => seed?.type === "bye" || /\bBYE\b/i.test(String(seed?.label || ""));
 const isPlayableSeed = (s: any) =>
   !!s?.__match && !s.__symmetricSpacer && !s.__match.__syntheticByeAdvance &&
   !isByeSide(s.__match.seedA) && !isByeSide(s.__match.seedB);
 
-/** Nút chuyển Danh sách ↔ Sơ đồ (đặt ở đầu thẻ sơ đồ). */
+/** Nút chuyển Danh sách ↔ Sơ đồ (thanh chia đôi, ô chọn nền xanh). */
 export function BracketViewModeSwitch({ mode, onChange, isDark }: {
   mode: "list" | "tree";
   onChange: (mode: "list" | "tree") => void;
   isDark: boolean;
 }) {
-  const items: { key: "list" | "tree"; label: string; icon: any }[] = [
-    { key: "list", label: "Danh sách", icon: "view-agenda" },
-    { key: "tree", label: "Sơ đồ", icon: "account-tree" },
+  const P = isDark ? PALETTE.dark : PALETTE.light;
+  const items: { key: "list" | "tree"; label: string }[] = [
+    { key: "list", label: "Danh sách" },
+    { key: "tree", label: "Sơ đồ" },
   ];
-  const border = isDark ? "rgba(148,163,184,0.35)" : "#cbd5e1";
   return (
-    <View style={S.switchRow}>
+    <View style={[S.seg, { backgroundColor: P.segBg, borderColor: P.border }]}>
       {items.map((it) => {
         const on = it.key === mode;
         return (
@@ -66,17 +111,9 @@ export function BracketViewModeSwitch({ mode, onChange, isDark }: {
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(it.key)}
-            style={[
-              S.switchBtn,
-              on
-                ? { backgroundColor: "#1d4ed8", borderColor: "#1d4ed8" }
-                : { backgroundColor: "transparent", borderColor: border },
-            ]}
+            style={[S.segBtn, on && { backgroundColor: "#1466F2" }]}
           >
-            <MaterialIcons name={it.icon} size={18} color={on ? "#fff" : isDark ? "#cbd5e1" : "#334155"} />
-            <Text style={{ color: on ? "#fff" : isDark ? "#e2e8f0" : "#1e293b", fontWeight: "700", fontSize: 14 }}>
-              {it.label}
-            </Text>
+            <Text style={{ color: on ? "#fff" : P.text, fontWeight: on ? "700" : "600", fontSize: 15 }}>{it.label}</Text>
           </Pressable>
         );
       })}
@@ -84,175 +121,196 @@ export function BracketViewModeSwitch({ mode, onChange, isDark }: {
   );
 }
 
-function listTone(statusKey: string, isBye: boolean, isDark: boolean) {
-  if (isBye) return { bg: isDark ? "rgba(148,163,184,0.08)" : "#f8fafc", border: isDark ? "rgba(148,163,184,0.25)" : "#e2e8f0" };
-  switch (statusKey) {
-    case "finished":
-      return { bg: isDark ? "rgba(34,197,94,0.13)" : "#e3f4e6", border: isDark ? "rgba(34,197,94,0.45)" : "#9fd7aa" };
-    case "live":
-      return { bg: isDark ? "rgba(249,115,22,0.16)" : "#ffedd5", border: isDark ? "rgba(249,115,22,0.6)" : "#fdba74" };
-    case "ready":
-      return { bg: isDark ? "rgba(234,179,8,0.14)" : "#fdf6d3", border: isDark ? "rgba(234,179,8,0.5)" : "#f1dc7a" };
-    default:
-      return { bg: isDark ? "#0d1d31" : "#ffffff", border: isDark ? "rgba(148,163,184,0.3)" : "#e2e8f0" };
-  }
-}
-
-function TeamLine({ team, score, isWinner, isDark }: {
+function Team({ team, score, isWinner, lead, P }: {
   team: ReturnType<typeof readTeam>;
   score: string | number;
   isWinner: boolean;
-  isDark: boolean;
+  lead: boolean; // đang đấu và dẫn điểm
+  P: Pal;
 }) {
-  const fg = isDark ? "#eaf3ff" : "#0f172a";
-  const muted = isDark ? "#a7bdd5" : "#52647b";
-  const win = isDark ? "#86efac" : "#15803d";
   const { name, reference, roster } = team;
+  const scoreColor = isWinner ? P.win : lead ? P.live : P.text;
+  const ring = isWinner ? P.winRing : lead ? P.live : P.border;
+  const players = roster.length ? roster : [{ name }];
   return (
-    <View style={S.teamLine}>
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        {reference ? (
-          <View>
-            <Text style={{ color: reference.kind === "loser-ref" ? (isDark ? "#ffc56e" : "#92400e") : muted, fontSize: 14, fontWeight: "800" }}>
-              {reference.text}
-            </Text>
-            {/-T\d/i.test(reference.text) && reference.tooltip ? (
-              <Text style={{ color: muted, fontSize: 12 }}>{reference.tooltip}</Text>
-            ) : null}
+    <View style={S.team}>
+      {reference ? (
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: reference.kind === "loser-ref" ? P.live : P.text, fontSize: 15, fontWeight: "700" }}>
+            {reference.text}
+          </Text>
+          {/-T\d/i.test(reference.text) && reference.tooltip ? (
+            <Text style={{ color: P.sub, fontSize: 13, marginTop: 2 }}>{reference.tooltip}</Text>
+          ) : null}
+        </View>
+      ) : (
+        <>
+          <View style={S.avatars}>
+            {players.slice(0, 2).map((p, i) => (
+              <PlayerAvatar key={i} player={p} size={36} borderColor={ring} />
+            ))}
           </View>
-        ) : (
-          (roster.length ? roster : [{ name }]).map((p, i) => (
-            <View key={i} style={S.player}>
-              <PlayerAvatar player={p} size={26} />
-              <Text
-                numberOfLines={1}
-                style={{ flex: 1, color: isWinner ? win : fg, fontSize: 15, fontWeight: isWinner ? "800" : "600" }}
-              >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            {players.map((p, i) => (
+              <Text key={i} numberOfLines={1} style={{ color: P.text, fontSize: 15, fontWeight: isWinner ? "700" : "500" }}>
                 {p.name}
               </Text>
-            </View>
-          ))
-        )}
+            ))}
+          </View>
+        </>
+      )}
+      <View style={S.scoreWrap}>
+        <Text style={{ color: scoreColor, fontSize: 28, fontWeight: "800", fontVariant: ["tabular-nums"] }}>
+          {score !== "" && score != null ? String(score) : "-"}
+        </Text>
+        <MaterialIcons
+          name="arrow-left"
+          size={22}
+          color={isWinner ? P.win : lead ? P.live : "transparent"}
+          style={{ marginLeft: -2, marginRight: -6 }}
+        />
       </View>
-      <Text
-        style={{
-          minWidth: 30,
-          textAlign: "right",
-          color: isWinner ? win : fg,
-          fontSize: 18,
-          fontWeight: isWinner ? "900" : "700",
-          fontVariant: ["tabular-nums"],
-        }}
-      >
-        {score !== "" && score != null ? String(score) : "–"}
-      </Text>
     </View>
   );
 }
 
-function MatchListCard({ seed, index, round, props }: {
-  seed: any;
-  index: number;
-  round: BracketListRound;
-  props: Props;
-}) {
+function MatchListCard({ seed, round, props }: { seed: any; round: BracketListRound; props: Props }) {
   const { isDark, resolveSideLabel, onOpenMatch, onOpenVideo, getVideoUrl, shareUrl } = props;
+  const P = isDark ? PALETTE.dark : PALETTE.light;
   const m = seed?.__match || null;
   const teamA = readTeam(seed, "A", resolveSideLabel);
   const teamB = readTeam(seed, "B", resolveSideLabel);
   const isBye = teamA.reference?.kind === "bye" || teamB.reference?.kind === "bye";
   const status = String(m?.status || "").toLowerCase();
   const finished = status === "finished";
+  const live = status === "live";
   const winA = !isBye && finished && m?.winner === "A";
   const winB = !isBye && finished && m?.winner === "B";
+  const sA = m ? scoreForSide(m, "A") : "";
+  const sB = m ? scoreForSide(m, "B") : "";
+  const leadA = live && Number(sA) > Number(sB);
+  const leadB = live && Number(sB) > Number(sA);
   const meta = statusMetaOf(m, isDark);
-  const tone = listTone(meta.key, isBye, isDark);
   const code =
     m?.displayCode ||
     m?.code ||
     matchCodeOf(m || { round: seed.__round, order: seed.__order }, round.baseRoundStart || 1);
   const time = timeShort(m?.scheduledAt || m?.startedAt || m?.assignedAt);
-  const court = courtNameOf(m);
-  const detail = [time, court ? (/^sân/i.test(court) ? court : `Sân: ${court}`) : ""].filter(Boolean).join("; ");
+  const courtRaw = courtNameOf(m);
+  const court = courtRaw ? (/^sân/i.test(courtRaw) ? courtRaw : `Sân ${courtRaw}`) : "";
   const clickable = !!m && !m.__syntheticByeAdvance;
-  const videoUrl = m ? (getVideoUrl ? getVideoUrl(m) : hasVideoOf(m) ? "1" : "") : "";
+  const hasVideo = !!m && (getVideoUrl ? !!getVideoUrl(m) : hasVideoOf(m));
   const isChampion =
     !!m && !!round.championMatchId && String(m._id) === String(round.championMatchId) && (winA || winB);
-  const muted = isDark ? "#a7bdd5" : "#52647b";
-  const fg = isDark ? "#eaf3ff" : "#0f172a";
-  const statusLabel = isBye ? "Miễn đấu" : meta.label;
+
+  const tone =
+    finished && !isBye
+      ? { bg: P.doneBg, border: P.doneBorder, fg: P.doneFg, label: "Đã đấu" }
+      : live
+        ? { bg: P.liveBg, border: P.liveBorder, fg: P.live, label: "Đang đấu" }
+        : {
+            bg: P.card,
+            border: P.border,
+            fg: P.plannedFg,
+            label: isBye ? "Miễn đấu" : meta.key === "ready" ? meta.label : "Chưa diễn ra",
+          };
+  const lineColor = live ? P.liveBorder : finished && !isBye ? P.doneBorder : P.divider;
+  const actionColor = live ? P.live : P.text;
 
   const share = async () => {
-    const a = teamA.roster.length ? teamA.roster.map((p) => p.name).join(" / ") : teamA.reference?.text || teamA.name;
-    const b = teamB.roster.length ? teamB.roster.map((p) => p.name).join(" / ") : teamB.reference?.text || teamB.name;
-    const score = finished || status === "live" ? ` (${scoreForSide(m, "A")} - ${scoreForSide(m, "B")})` : "";
-    const lines = [`${code}${detail ? ` · ${detail}` : ""}`, `${a} vs ${b}${score}`, shareUrl || SITE];
+    const side = (t: ReturnType<typeof readTeam>) =>
+      t.roster.length ? t.roster.map((p) => p.name).join(" / ") : t.reference?.text || t.name;
+    const score = finished || live ? ` (${sA} - ${sB})` : "";
+    const detail = [time, court].filter(Boolean).join(" · ");
     try {
-      await Share.share({ message: lines.join("\n") });
+      await Share.share({
+        message: [`${code}${detail ? ` · ${detail}` : ""}`, `${side(teamA)} vs ${side(teamB)}${score}`, shareUrl || SITE].join("\n"),
+      });
     } catch {
       /* người dùng đóng hộp chia sẻ */
     }
   };
 
   return (
-    <View style={[S.itemRow, isBye && { opacity: 0.72 }]}>
-      <View style={[S.indexBubble, { borderColor: round.accent }]}>
-        <Text style={{ color: isDark ? "#e2e8f0" : "#1e3a8a", fontWeight: "800", fontSize: 13 }}>{index}</Text>
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Pressable
-          accessibilityRole={clickable ? "button" : undefined}
-          onPress={clickable ? () => onOpenMatch?.(m) : undefined}
-          style={({ pressed }) => [
-            S.card,
-            {
-              backgroundColor: tone.bg,
-              borderColor: isChampion ? "#f59e0b" : tone.border,
-              borderLeftColor: round.accent,
-              opacity: pressed && clickable ? 0.85 : 1,
-            },
-          ]}
-        >
-          <View style={S.cardHead}>
-            <Text numberOfLines={1} style={{ flex: 1, color: fg, fontWeight: "800", fontSize: 14 }}>
-              {isChampion ? "🏆 " : ""}
-              {code}
-              {detail ? <Text style={{ color: muted, fontWeight: "600" }}>{`  (${detail})`}</Text> : null}
-            </Text>
-            <View style={[S.statusPill, { backgroundColor: meta.bg, borderColor: meta.border }]}>
-              {status === "live" ? <View style={S.liveDot} /> : null}
-              <Text style={{ color: isBye ? muted : meta.fg, fontWeight: "800", fontSize: 12 }}>{statusLabel}</Text>
+    <View
+      style={[
+        S.card,
+        {
+          backgroundColor: tone.bg,
+          borderColor: isChampion ? "#F59E0B" : tone.border,
+          shadowOpacity: P.shadow,
+          opacity: isBye ? 0.7 : 1,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole={clickable ? "button" : undefined}
+        onPress={clickable ? () => onOpenMatch?.(m) : undefined}
+        style={({ pressed }) => [S.body, { opacity: pressed && clickable ? 0.8 : 1 }]}
+      >
+        <View style={S.head}>
+          <Text style={{ color: P.text, fontSize: 15, fontWeight: "700" }}>
+            {isChampion ? "🏆 " : ""}
+            {code}
+          </Text>
+          {time ? (
+            <>
+              <View style={[S.hSep, { backgroundColor: lineColor }]} />
+              <MaterialIcons name="schedule" size={16} color={P.sub} />
+              <Text style={{ color: P.sub, fontSize: 14 }}>{time}</Text>
+            </>
+          ) : null}
+          {court ? (
+            <>
+              <View style={[S.hSep, { backgroundColor: lineColor }]} />
+              <MaterialIcons name="stadium" size={16} color={P.sub} />
+              <Text numberOfLines={1} style={{ color: P.sub, fontSize: 14, flexShrink: 1 }}>{court}</Text>
+            </>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          <View style={[S.pill, { borderColor: tone.fg }]}>
+            <Text style={{ color: tone.fg, fontSize: 12.5, fontWeight: "600" }}>{tone.label}</Text>
+          </View>
+          {live ? (
+            <View style={S.liveTag}>
+              <View style={[S.liveDot, { backgroundColor: P.live }]} />
+              <Text style={{ color: P.live, fontSize: 12.5, fontWeight: "700" }}>LIVE</Text>
             </View>
-          </View>
-          <TeamLine team={teamA} score={m ? scoreForSide(m, "A") : ""} isWinner={winA} isDark={isDark} />
-          <View style={[S.divider, { backgroundColor: rgba(round.accent, 0.25) }]} />
-          <TeamLine team={teamB} score={m ? scoreForSide(m, "B") : ""} isWinner={winB} isDark={isDark} />
-        </Pressable>
-        {clickable && !isBye ? (
-          <View style={S.actions}>
-            {videoUrl ? (
-              <Pressable hitSlop={6} onPress={() => onOpenVideo?.(m)} style={S.action}>
-                <MaterialIcons name="play-circle-filled" size={20} color="#ef4444" />
-                <Text style={{ color: "#ef4444", fontWeight: "700", fontSize: 13 }}>Video</Text>
-              </Pressable>
-            ) : null}
-            <Pressable hitSlop={6} onPress={() => onOpenMatch?.(m)} style={S.action}>
-              <MaterialIcons name="sports-score" size={19} color={fg} />
-              <Text style={{ color: fg, fontWeight: "700", fontSize: 13 }}>Diễn biến</Text>
-            </Pressable>
-            <Pressable hitSlop={6} onPress={share} style={S.action}>
-              <MaterialIcons name="share" size={18} color={fg} />
-              <Text style={{ color: fg, fontWeight: "700", fontSize: 13 }}>Chia sẻ</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+          ) : null}
+        </View>
+        <Team team={teamA} score={sA} isWinner={winA} lead={leadA} P={P} />
+        <View style={[S.divider, { backgroundColor: lineColor }]} />
+        <Team team={teamB} score={sB} isWinner={winB} lead={leadB} P={P} />
+      </Pressable>
+      {clickable && !isBye ? (
+        <View style={[S.actions, { borderTopColor: lineColor }]}>
+          <Pressable
+            disabled={!hasVideo}
+            onPress={() => onOpenVideo?.(m)}
+            style={({ pressed }) => [S.action, { opacity: !hasVideo ? 0.4 : pressed ? 0.6 : 1 }]}
+          >
+            <MaterialIcons name="play-circle-outline" size={20} color={actionColor} />
+            <Text style={{ color: actionColor, fontSize: 14.5, fontWeight: "500" }}>Video</Text>
+          </Pressable>
+          <View style={[S.vSep, { backgroundColor: lineColor }]} />
+          <Pressable onPress={() => onOpenMatch?.(m)} style={({ pressed }) => [S.action, { opacity: pressed ? 0.6 : 1 }]}>
+            <MaterialIcons name="show-chart" size={20} color={actionColor} />
+            <Text style={{ color: actionColor, fontSize: 14.5, fontWeight: "500" }}>Diễn biến</Text>
+          </Pressable>
+          <View style={[S.vSep, { backgroundColor: lineColor }]} />
+          <Pressable onPress={share} style={({ pressed }) => [S.action, { opacity: pressed ? 0.6 : 1 }]}>
+            <MaterialIcons name="share" size={19} color={actionColor} />
+            <Text style={{ color: actionColor, fontSize: 14.5, fontWeight: "500" }}>Chia sẻ</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 export default function BracketMatchListRN(props: Props) {
   const { rounds, isDark } = props;
+  const P = isDark ? PALETTE.dark : PALETTE.light;
   // Chưa bấm chọn vòng → tự mở vòng đầu tiên còn trận chưa xong (tính lại khi dữ liệu tải xong / cập nhật).
   const [selected, setSelected] = useState<number | null>(null);
   const autoIndex = useMemo(() => {
@@ -265,11 +323,10 @@ export default function BracketMatchListRN(props: Props) {
   const round = rounds[index];
   const seeds = useMemo(() => (round?.seeds || []).filter((s) => s && !s.__symmetricSpacer), [round]);
   if (!rounds.length || !round) return null;
-  const muted = isDark ? "#a7bdd5" : "#52647b";
 
   return (
-    <View style={{ gap: 10 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
+    <View style={{ gap: 14 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingVertical: 2 }}>
         {rounds.map((r, i) => {
           const on = i === index;
           const real = (r.seeds || []).filter(isPlayableSeed);
@@ -280,82 +337,72 @@ export default function BracketMatchListRN(props: Props) {
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
               onPress={() => setSelected(i)}
-              style={[
-                S.roundTab,
-                {
-                  borderColor: rgba(r.accent, on ? 0.85 : 0.3),
-                  backgroundColor: on ? rgba(r.accent, isDark ? 0.24 : 0.14) : "transparent",
-                },
-              ]}
+              style={[S.roundTab, { backgroundColor: P.tabBg, borderColor: on ? P.blue : P.border, borderWidth: on ? 2 : 1 }]}
             >
-              <Text style={{ color: on ? (isDark ? "#f1f5f9" : "#0f172a") : muted, fontWeight: on ? "800" : "700", fontSize: 13 }}>
-                {r.title}
-              </Text>
+              <Text style={{ color: on ? P.blue : P.text, fontWeight: on ? "700" : "500", fontSize: 15 }}>{r.title}</Text>
               {real.length ? (
-                <Text style={{ color: muted, fontSize: 11, marginTop: 1 }}>{`${done}/${real.length} trận xong`}</Text>
+                <Text style={{ color: P.sub, fontSize: 13, marginTop: 3 }}>{`${done}/${real.length} trận xong`}</Text>
               ) : null}
             </Pressable>
           );
         })}
       </ScrollView>
-      <Text style={{ color: muted, fontSize: 12 }}>
-        W · Đội thắng    L · Đội thua    BYE · Miễn đấu — chạm vào trận để xem chi tiết
-      </Text>
       {seeds.length ? (
         seeds.map((seed, i) => (
           <MatchListCard
             key={seed.id || seed.__match?._id || `${round.key}-${i}`}
             seed={{ __round: index + 1, __order: i, ...seed }}
-            index={i + 1}
             round={round}
             props={props}
           />
         ))
       ) : (
-        <Text style={{ color: muted, textAlign: "center", paddingVertical: 16 }}>Vòng này chưa có trận.</Text>
+        <Text style={{ color: P.sub, textAlign: "center", paddingVertical: 16 }}>Vòng này chưa có trận.</Text>
       )}
     </View>
   );
 }
 
 const S = StyleSheet.create({
-  switchRow: { flexDirection: "row", gap: 10, marginBottom: 12 },
-  switchBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
-    borderWidth: 1,
+  seg: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  roundTab: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
-  itemRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  indexBubble: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 14,
-  },
-  card: { borderWidth: 1, borderLeftWidth: 4, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 6 },
-  cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
     borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 14,
+    alignSelf: "center",
+    width: "78%",
+    maxWidth: 420,
   },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#f97316" },
-  teamLine: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 2 },
-  player: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 26 },
+  segBtn: { flex: 1, minHeight: 40, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  roundTab: {
+    minHeight: 56,
+    minWidth: 128,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 14,
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: 16,
+    shadowColor: "#0F172A",
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  body: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
+  head: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 },
+  hSep: { width: 1, height: 14, marginHorizontal: 4 },
+  pill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
+  liveTag: { flexDirection: "row", alignItems: "center", gap: 4, marginLeft: 6 },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
+  team: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  avatars: { flexDirection: "row", gap: 4 },
+  scoreWrap: { flexDirection: "row", alignItems: "center", minWidth: 48, justifyContent: "flex-end" },
   divider: { height: StyleSheet.hairlineWidth },
-  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 18, paddingTop: 7, paddingBottom: 4 },
-  action: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 32 },
+  actions: { flexDirection: "row", alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth },
+  action: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12 },
+  vSep: { width: 1, height: 22 },
 });
