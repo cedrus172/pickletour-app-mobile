@@ -61,7 +61,8 @@ export function knockoutRoundName(seedCount: number) {
   if (seedCount <= 1) return "Chung kết";
   if (seedCount === 2) return "Bán kết";
   if (seedCount <= 4) return "Tứ kết";
-  return `Vòng 1/${seedCount}`;
+  // Nhãn theo SỐ ĐỘI của vòng (= số trận × 2), khớp các màn khác: 16 trận (32 đội) → 1/32, 8 trận → 1/16.
+  return `Vòng 1/${seedCount * 2}`;
 }
 
 type Ref = { key: string; matchId: string; isLoser: boolean };
