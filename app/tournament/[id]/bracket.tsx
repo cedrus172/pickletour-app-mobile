@@ -67,9 +67,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatKnockoutRoundLabelByMatchCount } from "@/utils/tournamentRoundLabels";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ModernKnockoutBracketRN from "@/components/bracket/ModernKnockoutBracketRN";
-import { CompactBracketRounds, readBracketRoster, type OnResolvedPair } from "@/components/bracket/ModernBracketShared";
+import { accentForIndex, accentForRound, readBracketRoster, type OnResolvedPair } from "@/components/bracket/ModernBracketShared";
+import BracketMatchListRN, { BracketViewModeSwitch, type BracketListRound } from "@/components/bracket/BracketMatchListRN";
 import ModernRoundElimBracketRN from "@/components/bracket/ModernRoundElimBracketRN";
-import ModernMergedBracketRN from "@/components/bracket/ModernMergedBracketRN";
+import ModernMergedBracketRN, {
+  FINAL_ACCENT,
+  KNOCKOUT_ACCENT,
+  PLAYOFF_ACCENT,
+  knockoutRoundName,
+} from "@/components/bracket/ModernMergedBracketRN";
 import ModernGroupStageRN from "@/components/bracket/ModernGroupStageRN";
 import TiebreakDrawSheetRN from "@/components/bracket/TiebreakDrawSheetRN";
 import { ModernBracketToggle } from "@/components/bracket/ModernBracketShared";
@@ -79,6 +85,7 @@ import { getKnockoutPodium } from "@/utils/knockoutPodium";
 import { sk } from "@/hooks/uiVersion";
 
 const BRACKET_UI_VERSION_KEY = "pickletour:tournament-bracket:uiVersion";
+const BRACKET_VIEW_MODE_KEY = "pickletour:tournament-bracket:viewMode";
 
 /* ---------- Theme tokens (giống DashboardScreen) ---------- */
 function useTokens() {
@@ -3754,6 +3761,21 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
   }, []);
   const isBracketV4 = bracketUiVersion === "v4";
 
+  // Sơ đồ loại trực tiếp: xem dạng DANH SÁCH (mặc định trên điện thoại) hoặc SƠ ĐỒ cây; nhớ lựa chọn.
+  const [savedViewMode, setSavedViewMode] = useState<"list" | "tree" | null>(null);
+  useEffect(() => {
+    AsyncStorage.getItem(BRACKET_VIEW_MODE_KEY)
+      .then((v) => {
+        if (v === "list" || v === "tree") setSavedViewMode(v);
+      })
+      .catch(() => {});
+  }, []);
+  const bracketViewMode: "list" | "tree" = savedViewMode || (compactEliminationBracket ? "list" : "tree");
+  const changeBracketViewMode = useCallback((mode: "list" | "tree") => {
+    setSavedViewMode(mode);
+    AsyncStorage.setItem(BRACKET_VIEW_MODE_KEY, mode).catch(() => {});
+  }, []);
+
   const tourId =
     tourIdProp ||
     route?.params?.id ||
@@ -5556,6 +5578,31 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
     );
   };
 
+  const bracketShareUrl = `https://pickletour.vn/tournament/${tourId}/bracket`;
+  const renderMatchList = (listRounds: BracketListRound[], key?: string) => (
+    <BracketMatchListRN
+      key={key}
+      rounds={listRounds}
+      resolveSideLabel={resolveSideLabel}
+      onOpenMatch={openMatch}
+      onOpenVideo={openVideoFor}
+      getVideoUrl={getVideoUrl}
+      isDark={!!t.dark}
+      shareUrl={bracketShareUrl}
+    />
+  );
+  const toListRounds = (
+    rounds: any[],
+    opts: { roundElim?: boolean; championMatchId?: string | null; keyPrefix: string }
+  ): BracketListRound[] =>
+    (rounds || []).map((r: any, i: number) => ({
+      key: `${opts.keyPrefix}-${i}`,
+      title: r?.title || `Vòng ${i + 1}`,
+      accent: opts.roundElim ? accentForIndex(i) : accentForRound(i, rounds.length),
+      seeds: Array.isArray(r?.seeds) ? r.seeds : [],
+      championMatchId: opts.championMatchId ?? null,
+    }));
+
   const renderRE = (full = false) => {
     const reRounds = buildRoundElimRounds(
       current,
@@ -5581,11 +5628,14 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
           t={t}
         />
         {isBracketV4 ? (
-          compactEliminationBracket ? (
-            <CompactBracketRounds key={current?._id} {...modernProps} roundElim />
-          ) : (
-            <ModernRoundElimBracketRN {...modernProps} zoom={modernZoom} />
-          )
+          <>
+            <BracketViewModeSwitch mode={bracketViewMode} onChange={changeBracketViewMode} isDark={!!t.dark} />
+            {bracketViewMode === "list" ? (
+              renderMatchList(toListRounds(reRounds, { roundElim: true, keyPrefix: `re-${current?._id}` }), `re-${current?._id}`)
+            ) : (
+              <ModernRoundElimBracketRN {...modernProps} zoom={modernZoom} />
+            )}
+          </>
         ) : (
           <BracketColumns
             rounds={reRounds}
@@ -5694,11 +5744,17 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
         />
 
         {isBracketV4 ? (
-          compactEliminationBracket ? (
-            <CompactBracketRounds key={current?._id} {...modernProps} />
-          ) : (
-            <ModernKnockoutBracketRN {...modernProps} zoom={modernZoom} />
-          )
+          <>
+            <BracketViewModeSwitch mode={bracketViewMode} onChange={changeBracketViewMode} isDark={!!t.dark} />
+            {bracketViewMode === "list" ? (
+              renderMatchList(
+                toListRounds(roundsToRender, { championMatchId: finalMatchId, keyPrefix: `ko-${current?._id}` }),
+                `ko-${current?._id}`
+              )
+            ) : (
+              <ModernKnockoutBracketRN {...modernProps} zoom={modernZoom} />
+            )}
+          </>
         ) : (
           <SymmetricKnockoutColumns
             rounds={roundsToRender}
@@ -5960,7 +6016,8 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
             t={t}
           />
 
-          {isBracketV4 && (!compactEliminationBracket || current?.type === "group") && (
+          {isBracketV4 &&
+            (current?.type === "group" || (!compactEliminationBracket && bracketViewMode === "tree")) && (
             <View
               style={{
                 alignItems: "flex-end",
@@ -6020,13 +6077,37 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
                 });
                 return <KnockoutPodium placements={podium} />;
               })()}
-              <ModernMergedBracketRN
-                sections={mergedBracket!.sections}
-                onOpenMatch={openMatch}
-                resolveSideLabel={resolveSideLabel}
-                isDark={!!t.dark}
-                zoom={modernZoom}
-              />
+              <BracketViewModeSwitch mode={bracketViewMode} onChange={changeBracketViewMode} isDark={!!t.dark} />
+              {bracketViewMode === "list" ? (
+                renderMatchList(
+                  mergedBracket!.sections.flatMap((section) =>
+                    (section.rounds || []).map((round, roundIndex) => {
+                      const seeds = Array.isArray(round?.seeds) ? round.seeds : [];
+                      const isPlayoff = section.kind === "playoff";
+                      const isFinal = !isPlayoff && roundIndex === section.rounds.length - 1;
+                      return {
+                        key: `${section.kind}-${roundIndex}`,
+                        title: `Vòng ${(section.baseRoundStart || 1) + roundIndex} · ${
+                          isPlayoff ? "Playoff" : knockoutRoundName(seeds.length)
+                        }`,
+                        accent: isPlayoff ? PLAYOFF_ACCENT : isFinal ? FINAL_ACCENT : KNOCKOUT_ACCENT,
+                        seeds,
+                        baseRoundStart: section.baseRoundStart,
+                        championMatchId: section.championMatchId ?? null,
+                      };
+                    })
+                  ),
+                  "merged"
+                )
+              ) : (
+                <ModernMergedBracketRN
+                  sections={mergedBracket!.sections}
+                  onOpenMatch={openMatch}
+                  resolveSideLabel={resolveSideLabel}
+                  isDark={!!t.dark}
+                  zoom={modernZoom}
+                />
+              )}
             </Card>
           ) : current?.type === "roundElim" ? (
             <Card t={t}>

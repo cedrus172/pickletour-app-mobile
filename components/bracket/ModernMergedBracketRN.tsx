@@ -57,7 +57,7 @@ function elbowPath(x1: number, y1: number, x2: number, y2: number, midX: number)
   );
 }
 
-function knockoutRoundName(seedCount: number) {
+export function knockoutRoundName(seedCount: number) {
   if (seedCount <= 1) return "Chung kết";
   if (seedCount === 2) return "Bán kết";
   if (seedCount <= 4) return "Tứ kết";

@@ -108,7 +108,7 @@ const AVATAR_COLORS = [
   "#14b8a6",
   "#6366f1",
 ];
-function colorForName(name?: string): string {
+export function colorForName(name?: string): string {
   const s = String(name || "");
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -271,7 +271,7 @@ function initialsOf(name?: string): string {
   if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
 }
-function timeShort(ts?: any): string {
+export function timeShort(ts?: any): string {
   if (!ts) return "";
   try {
     return new Date(ts).toLocaleTimeString("vi-VN", {
@@ -302,7 +302,7 @@ function courtTextOf(value: any): string {
   }
   return "";
 }
-function courtNameOf(m: any): string {
+export function courtNameOf(m: any): string {
   if (!m) return "";
   return (
     courtTextOf(m.courtStationLabel) ||
@@ -318,7 +318,7 @@ function courtNameOf(m: any): string {
     ""
   );
 }
-function hasVideoOf(m: any): boolean {
+export function hasVideoOf(m: any): boolean {
   return !!(
     m?.video ||
     m?.streamUrl ||
@@ -330,14 +330,14 @@ function hasVideoOf(m: any): boolean {
   );
 }
 
-type StatusMeta = {
+export type StatusMeta = {
   key: "finished" | "live" | "ready" | "planned";
   label: string;
   bg: string;
   fg: string;
   border: string;
 };
-function statusMetaOf(m: any, isDark: boolean): StatusMeta {
+export function statusMetaOf(m: any, isDark: boolean): StatusMeta {
   const st = String(m?.status || "").toLowerCase();
   if (st === "finished") {
     return {
@@ -375,7 +375,7 @@ function statusMetaOf(m: any, isDark: boolean): StatusMeta {
   };
 }
 
-function matchCodeOf(m: any, baseRoundStart = 1): string {
+export function matchCodeOf(m: any, baseRoundStart = 1): string {
   if (!m) return "";
   const r = Number(m?.round ?? 1);
   const disp = Number.isFinite(r) ? baseRoundStart + (r - 1) : r;
@@ -505,7 +505,7 @@ export function readBracketRoster(pair: Parameters<OnResolvedPair>[0], eventType
   });
 }
 
-function readTeam(seed: any, side: "A" | "B", resolveSideLabel?: ResolveSideLabel) {
+export function readTeam(seed: any, side: "A" | "B", resolveSideLabel?: ResolveSideLabel) {
   let roster: BracketPlayer[] = [];
   const label = resolveSideLabel?.(seed?.__match, side, (pair, eventType, source) => {
     roster = readBracketRoster(pair, eventType, source);
