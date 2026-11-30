@@ -4078,15 +4078,12 @@ export default function RefereeJudgePanel({ matchId, initialMatch = null, onTogg
     const nextLayout = { left: rightSide, right: leftSide };
     setLeftRight(nextLayout);
 
-    // Đổi bên = VĐV lên ô chéo: flip slot trong mỗi đội (1→2, 2→1)
-    const flipSlots = (base: Record<string, number>) => {
-      const flipped: Record<string, number> = {};
-      for (const [uid, slot] of Object.entries(base)) {
-        flipped[uid] = Number(slot) === 1 ? 2 : 1;
-      }
-      return flipped;
-    };
-    const newBase = { A: flipSlots(baseA), B: flipSlots(baseB) };
+    // Đổi bên = hai đội đổi đầu sân, mỗi VĐV GIỮ NGUYÊN ô giao của mình (ai đang
+    // ở ô 1 – sân giao bên phải – vẫn ở ô 1). Hai panel đã xếp soi gương (ô 1 ở
+    // DƯỚI panel trái / TRÊN panel phải) nên chỉ cần đổi panel là VĐV tự sang
+    // đúng vị trí đối xứng. KHÔNG lật ô 1↔2 ở đây: lật thêm sẽ triệt tiêu phép
+    // soi gương → VĐV bị "trượt ngang" sang sai ô (và sai người giao kế tiếp).
+    const newBase = { A: { ...baseA }, B: { ...baseB } };
 
     // Optimistic: cập nhật UI ngay lập tức
     setLocalBaseOverride(newBase);
