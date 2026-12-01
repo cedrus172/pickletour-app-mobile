@@ -199,6 +199,11 @@ export const tournamentsApiSlice = apiSlice.injectEndpoints({
     }),
 
     // Album ảnh giải (thư mục Google Drive BTC gắn vào giải)
+    // Các nội dung của một sự kiện theo mã sự kiện (link gọn /tournament/<mã>/videos)
+    getTournamentEventBySlug: builder.query({
+      query: (slug) => `/api/tournaments/event/${encodeURIComponent(slug)}`,
+      keepUnusedDataFor: 300,
+    }),
     getTournamentAlbums: builder.query({
       query: (id) => `/api/tournaments/${id}/albums`,
       keepUnusedDataFor: 300,
@@ -1061,6 +1066,7 @@ export const {
   useLazyGetAlbumPhotoFacesQuery,
   useSetAlbumPhotoAvatarMutation,
   useSetTournamentAlbumCoverMutation,
+  useGetTournamentEventBySlugQuery,
   useIdentifyAlbumFaceMutation,
   useLazyGetTournamentAlbumPhotosQuery,
   useListTournamentsQuery,

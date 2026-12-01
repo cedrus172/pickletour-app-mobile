@@ -363,7 +363,11 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         onAlbum={sharedAlbum ? () => router.push(`/tournament/${items[0]?._id}/album` as any) : undefined}
         onVideo={
           gstatus !== "upcoming" && items[0]?._id
-            ? () => router.push({ pathname: "/tournament/[id]/videos", params: { id: String(items[0]._id), ids: items.map((x) => String(x?._id)).join(",") } } as any)
+            ? () => {
+                const slug = items.find((x) => x?.eventSlug)?.eventSlug;
+                if (slug) return router.push(`/tournament/${slug}/videos` as any);
+                router.push({ pathname: "/tournament/[id]/videos", params: { id: String(items[0]._id), ids: items.map((x) => String(x?._id)).join(",") } } as any);
+              }
             : undefined
         }
       />

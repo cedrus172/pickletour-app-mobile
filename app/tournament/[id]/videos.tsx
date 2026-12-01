@@ -11,12 +11,13 @@ import { Text } from "@/components/ui/i18nText";
 import PtInput from "@/components/ui/PtInput";
 import ResponsiveMatchViewer from "@/components/match/ResponsiveMatchViewer";
 import { useThemeTokens } from "@/hooks/useThemeTokens";
-import { useListPublicMatchesByTournamentQuery } from "@/slices/tournamentsApiSlice";
+import { useGetTournamentEventBySlugQuery, useListPublicMatchesByTournamentQuery } from "@/slices/tournamentsApiSlice";
 
 const HEX24 = /^[0-9a-f]{24}$/i;
 const MAX_IDS = 8;
 
 type Loaded = { list: any[]; loading: boolean; error: boolean };
+type VPlayer = { id: string; name: string; avatar: string };
 type VideoItem = {
   key: string;
   matchId: string;
@@ -27,6 +28,8 @@ type VideoItem = {
   at: number;
   nameA: string;
   nameB: string;
+  playersA: VPlayer[];
+  playersB: VPlayer[];
   winner: string;
   score: string;
   provider: string;
@@ -78,6 +81,25 @@ const PROVIDER_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 const PROVIDER_COLOR: Record<string, string> = { yt: "#FF0033", fb: "#1877F2", drive: "#1FA463", tiktok: "#111111", other: "#475569" };
 
 const pairName = (p: any) => String(p?.displayName || p?.name || p?.teamName || "").trim();
+const absImg = (u: any) => {
+  const s = String(u || "").trim();
+  if (!s) return "";
+  return /^https?:\/\//i.test(s) ? s : `https://pickletour.vn${s.startsWith("/") ? "" : "/"}${s}`;
+};
+// VĐV của một bên (tên theo kiểu hiển thị của giải) để hiện avatar tròn + bấm mở hồ sơ.
+function playersOf(m: any, side: "A" | "B"): VPlayer[] {
+  const pair = side === "A" ? m?.pairA : m?.pairB;
+  const mode = String(m?.tournament?.nameDisplayMode || m?.tournament?.displayNameMode || "nickname");
+  const single = String(m?.tournament?.eventType || "") === "single";
+  return [pair?.player1, single ? null : pair?.player2]
+    .filter(Boolean)
+    .map((p: any) => {
+      const full = String(p?.fullName || p?.name || p?.user?.fullName || p?.user?.name || "").trim();
+      const nick = String(p?.nickName || p?.nickname || p?.user?.nickName || p?.user?.nickname || "").trim();
+      const uid = typeof p?.user === "string" ? p.user : p?.user?._id;
+      return { id: String(uid || p?._id || ""), name: (mode === "fullName" ? full || nick : nick || full) || "—", avatar: absImg(p?.avatar || p?.user?.avatar) };
+    });
+}
 
 /** Trận → video (null nếu trận chưa có video xem được). */
 function toVideo(m: any, tid: string): VideoItem | null {
@@ -107,6 +129,8 @@ function toVideo(m: any, tid: string): VideoItem | null {
     at: ms(m?.startedAt) || ms(m?.scheduledAt) || ms(m?.finishedAt),
     nameA,
     nameB,
+    playersA: playersOf(m, "A"),
+    playersB: playersOf(m, "B"),
     winner: String(m?.winner || ""),
     score,
     provider: String(ready?.providerLabel || PROVIDER_LABEL[kind] || "Video"),
@@ -114,6 +138,45 @@ function toVideo(m: any, tid: string): VideoItem | null {
     thumb: ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : "",
     search: fold(`${nameA} ${nameB} ${code} san ${court} ${court}`),
   };
+}
+
+/** Một bên của trận: avatar tròn chồng nhau + tên từng VĐV; chạm tên/ảnh → hồ sơ VĐV. */
+function SideRow({ players, fallback, won, dim, C }: { players: VPlayer[]; fallback: string; won: boolean; dim: boolean; C: any }) {
+  const color = dim ? C.sub : C.text;
+  const weight = won ? "900" : "600";
+  const open = (p: VPlayer) => (p.id ? router.push(`/profile/${p.id}` as any) : undefined);
+  return (
+    <View style={styles.teamRow}>
+      {players.length ? (
+        <View style={{ flexDirection: "row", marginRight: 2 }}>
+          {players.map((p, i) => (
+            <Pressable key={`${p.id}-${i}`} accessibilityRole="button" accessibilityLabel={`Hồ sơ ${p.name}`} onPress={() => open(p)} hitSlop={4} style={{ marginLeft: i ? -8 : 0 }}>
+              {p.avatar ? (
+                <ExpoImage source={{ uri: p.avatar }} style={[styles.avatar, { borderColor: won ? "#F5B70A" : C.card }]} contentFit="cover" cachePolicy="memory-disk" />
+              ) : (
+                <View style={[styles.avatar, { borderColor: won ? "#F5B70A" : C.card, backgroundColor: C.field || C.border, alignItems: "center", justifyContent: "center" }]}>
+                  <Text style={{ color: C.sub, fontSize: 11, fontWeight: "800" }}>{p.name.charAt(0).toUpperCase()}</Text>
+                </View>
+              )}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <Text style={[styles.team, { color, fontWeight: weight }]} numberOfLines={1}>
+        {players.length
+          ? players.map((p, i) => (
+              <Text key={`${p.id}-${i}`} style={{ color, fontWeight: weight }}>
+                {i ? " / " : ""}
+                <Text onPress={() => open(p)} style={{ color, fontWeight: weight }}>
+                  {p.name}
+                </Text>
+              </Text>
+            ))
+          : fallback}
+      </Text>
+      {won ? <Ionicons name="trophy" size={13} color="#F59E0B" /> : null}
+    </View>
+  );
 }
 
 /** Tải danh sách trận của MỘT giải rồi báo lên màn cha (số giải thay đổi nên không gọi hook trong vòng lặp). */
@@ -189,18 +252,8 @@ function VideoCard({ item, width, C, showContent, onPress }: { item: VideoItem; 
             {sub}
           </Text>
         ) : null}
-        <View style={styles.teamRow}>
-          <Text style={[styles.team, { color: C.text, fontWeight: item.winner === "A" ? "900" : "600" }]} numberOfLines={1}>
-            {item.nameA}
-          </Text>
-          {item.winner === "A" ? <Ionicons name="trophy" size={13} color="#F59E0B" /> : null}
-        </View>
-        <View style={styles.teamRow}>
-          <Text style={[styles.team, { color: C.text, fontWeight: item.winner === "B" ? "900" : "600" }]} numberOfLines={1}>
-            {item.nameB}
-          </Text>
-          {item.winner === "B" ? <Ionicons name="trophy" size={13} color="#F59E0B" /> : null}
-        </View>
+        <SideRow players={item.playersA} fallback={item.nameA} won={item.winner === "A"} dim={!!item.winner && item.winner !== "A"} C={C} />
+        <SideRow players={item.playersB} fallback={item.nameB} won={item.winner === "B"} dim={!!item.winner && item.winner !== "B"} C={C} />
         <View style={styles.metaRow}>
           {item.score ? <Text style={{ color: C.text, fontWeight: "800", fontSize: 13 }}>{item.score}</Text> : null}
           {meta ? (
@@ -226,14 +279,18 @@ export default function TournamentVideosScreen() {
   const gap = 12;
   const cardW = Math.floor((width - 16 * 2 - gap * (cols - 1)) / cols);
 
+  // Link gọn theo mã sự kiện (vd "thanhnamtour3") → mọi nội dung của sự kiện.
+  const isSlug = !!id && !HEX24.test(id);
+  const { data: eventRes, isError: eventMissing } = useGetTournamentEventBySlugQuery(id, { skip: !isSlug });
   // Các giải cần gom video: id của route + `ids` (cùng sự kiện), lọc hợp lệ, bỏ trùng, tối đa 8.
   const tids = useMemo(() => {
+    if (isSlug) return ((eventRes as any)?.ids || []).filter((s: string) => HEX24.test(s)).slice(0, 12) as string[];
     const extra = String(params.ids || "")
       .split(",")
       .map((s) => s.trim())
       .filter((s) => HEX24.test(s));
     return Array.from(new Set([id, ...extra].filter((s) => HEX24.test(s)))).slice(0, MAX_IDS);
-  }, [id, params.ids]);
+  }, [id, params.ids, isSlug, eventRes]);
 
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
   const onData = useCallback((tid: string, data: Loaded) => {
@@ -258,7 +315,7 @@ export default function TournamentVideosScreen() {
       }),
     [tids, loaded],
   );
-  const loading = perTournament.some((t) => t.loading);
+  const loading = perTournament.some((t) => t.loading) || (isSlug && !tids.length && !eventMissing);
   const allFailed = perTournament.length > 0 && perTournament.every((t) => t.error);
   const title = nameRoot(perTournament.find((t) => t.name)?.name || "");
   const multi = tids.length > 1;
@@ -353,7 +410,7 @@ export default function TournamentVideosScreen() {
             <View style={styles.empty}>
               <Ionicons name="videocam-off-outline" size={46} color={C.sub} />
               <Text style={{ color: C.sub, marginTop: 10, textAlign: "center" }}>
-                {allFailed ? "Không tải được danh sách video. Vui lòng thử lại." : keyword.trim() ? "Không có video nào khớp từ khoá." : "Giải này chưa có video nào."}
+                {isSlug && eventMissing ? "Không tìm thấy giải với đường dẫn này." : allFailed ? "Không tải được danh sách video. Vui lòng thử lại." : keyword.trim() ? "Không có video nào khớp từ khoá." : "Giải này chưa có video nào."}
               </Text>
             </View>
           }
@@ -377,6 +434,7 @@ const styles = StyleSheet.create({
   cardBody: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12, gap: 3 },
   teamRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   team: { fontSize: 14.5, flexShrink: 1 },
+  avatar: { width: 26, height: 26, borderRadius: 13, borderWidth: 2 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 5 },
   playBadge: { width: 50, height: 50, borderRadius: 25, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.85)" },
   providerBadge: { position: "absolute", left: 8, top: 8, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, height: 22, borderRadius: 11 },
