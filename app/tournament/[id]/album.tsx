@@ -428,9 +428,12 @@ export default function TournamentAlbumScreen() {
                 </View>
               </View>
               <View ref={bind("grid-head")} collapsable={false} style={styles.toolbar}>
-                <Text style={{ color: C.sub, fontSize: 13, flexGrow: 1 }}>
-                  Tổng cộng <Text style={{ color: C.text, fontWeight: "800", fontSize: 13 }}>{photoTotal.toLocaleString("vi-VN")}</Text> ảnh
-                </Text>
+                {/* Có nút lọc (vd. Ảnh trao giải) thì bỏ dòng "Tổng cộng" cho hai nút vừa một hàng — số ảnh đã có trên ảnh bìa */}
+                {currentAlbum?.tags?.length ? null : (
+                  <Text style={{ color: C.sub, fontSize: 13, flexGrow: 1 }}>
+                    Tổng cộng <Text style={{ color: C.text, fontWeight: "800", fontSize: 13 }}>{photoTotal.toLocaleString("vi-VN")}</Text> ảnh
+                  </Text>
+                )}
                 {(currentAlbum?.tags || []).map((tg: any) => (
                   <View key={tg.key} ref={bind(`tag-${tg.key}`)} collapsable={false}>
                     <Pressable
