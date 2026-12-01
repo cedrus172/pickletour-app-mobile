@@ -70,6 +70,8 @@ const isMinigame = (tt) => tt?.kind === "minigame";
 // Admin tắt "Album ảnh giải" (Cài đặt hệ thống → Tính năng) → màn chính đặt lại cờ này mỗi lần render.
 let albumFeatureOn = true;
 const hasAlbum = (tt) => albumFeatureOn && Array.isArray(tt?.photoAlbums) && tt.photoAlbums.some((a) => a?.url);
+// Giải đang diễn ra / đã kết thúc → có nút "Video" (các trận đã live, có video YouTube/Facebook/Drive).
+const hasVideos = (tt) => tt?.status === "ongoing" || tt?.status === "finished";
 // Khoá album của một giải (các id thư mục Drive) — để biết các nội dung trong nhóm có dùng CHUNG album không.
 const albumKeyOf = (tt) =>
   (Array.isArray(tt?.photoAlbums) ? tt.photoAlbums : [])
@@ -359,6 +361,11 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         registration={`${totalReg} đội`}
         onZalo={() => Linking.openURL(zalo)}
         onAlbum={sharedAlbum ? () => router.push(`/tournament/${items[0]?._id}/album` as any) : undefined}
+        onVideo={
+          gstatus !== "upcoming" && items[0]?._id
+            ? () => router.push({ pathname: "/tournament/[id]/videos", params: { id: String(items[0]._id), ids: items.map((x) => String(x?._id)).join(",") } } as any)
+            : undefined
+        }
       />
       {dayGroups.map((day) => (
         <React.Fragment key={day.key}>
@@ -373,6 +380,7 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         if (Number(item?.matchesTotal) > 0) actions.push({ key: "schedule", label: "Lịch đấu", icon: "calendar-outline", onPress: () => router.push(`/tournament/${id}/schedule`) });
         if (Number(item?.bracketsTotal) > 0) actions.push({ key: "bracket", label: "Sơ đồ", icon: "git-network-outline", onPress: () => router.push({ pathname: "/tournament/[id]/bracket", params: { id: item?._id } }) });
         if (hasAlbum(item)) actions.push({ key: "album", label: "Album", icon: "images-outline", onPress: () => router.push(`/tournament/${id}/album` as any) });
+        if (hasVideos(item)) actions.push({ key: "videos", label: "Video", icon: "videocam-outline", onPress: () => router.push(`/tournament/${id}/videos` as any) });
         return (
           <TournamentEventRow
             key={id}
@@ -765,6 +773,14 @@ export default function TournamentDashboardScreen({ isBack = false }) {
         label: "Album ảnh",
         icon: "images-outline",
         onPress: () => router.push(`/tournament/${tt._id}/album` as any),
+      });
+    }
+    if (hasVideos(tt)) {
+      actions.push({
+        key: "videos",
+        label: "Video giải đấu",
+        icon: "videocam-outline",
+        onPress: () => router.push(`/tournament/${tt._id}/videos` as any),
       });
     }
 

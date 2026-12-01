@@ -329,7 +329,9 @@ export const TournamentCover = memo(function TournamentCover({ image, title, sta
   );
 });
 
-export const TournamentInfo = memo(function TournamentInfo({ date, location, registration, contentCount, startDate, endDate, onZalo, onAlbum }: {
+export const TournamentInfo = memo(function TournamentInfo({ date, location, registration, contentCount, startDate, endDate, onZalo, onAlbum, onVideo }: {
+  /** Có thì hiện nút Video giải đấu cạnh nút Album ảnh / Zalo (giải đang diễn ra hoặc đã kết thúc). */
+  onVideo?: () => void;
   /** Có thì hiện nút Album ảnh cạnh nút Zalo (các nội dung trong nhóm dùng chung một album). */
   onAlbum?: () => void;
   date: string;
@@ -365,6 +367,12 @@ export const TournamentInfo = memo(function TournamentInfo({ date, location, reg
           <Pressable accessibilityRole="button" accessibilityLabel="Album ảnh" onPress={onAlbum} style={({ pressed }) => [styles.zaloChip, styles.albumChip, pressed && styles.pressed]}>
             <Ionicons name="images" size={12} color="#FFFFFF" />
             <Text style={styles.zaloChipText}>Album ảnh</Text>
+          </Pressable>
+        ) : null}
+        {onVideo ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Video giải đấu" onPress={onVideo} style={({ pressed }) => [styles.zaloChip, styles.videoChip, pressed && styles.pressed]}>
+            <Ionicons name="videocam" size={12} color="#FFFFFF" />
+            <Text style={styles.zaloChipText}>Video giải đấu</Text>
           </Pressable>
         ) : null}
       </View>
@@ -617,6 +625,7 @@ const styles = StyleSheet.create({
   miniActionTextPrimary: { color: sk("#031526", "#FFFFFF") },
   zaloChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: "#0068FF" },
   albumChip: { backgroundColor: "#0E9F8E" },
+  videoChip: { backgroundColor: "#E11D48" },
   zaloChipText: { color: "#FFFFFF", fontSize: 11.5, fontWeight: "800" },
   dateDayRange: { fontSize: 19, lineHeight: 26 },
   eventRow: { marginHorizontal: 14, paddingHorizontal: 6, paddingTop: 12, paddingBottom: 11, borderTopWidth: 1, borderTopColor: sk("#21475F", "rgba(16,42,92,0.10)") },

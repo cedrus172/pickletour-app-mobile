@@ -2696,26 +2696,40 @@ export default function TournamentRegistrationScreen() {
                 </Text>
               </View>
             </View>
-            {albumOn && Array.isArray(tour?.photoAlbums) && tour.photoAlbums.some((a: any) => a?.url) ? (
-              <TouchableOpacity
-                accessibilityRole="button"
-                onPress={() => router.push(`/tournament/${id}/album` as any)}
-                style={{
-                  alignSelf: "flex-start",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  marginTop: 12,
-                  paddingHorizontal: 14,
-                  height: 34,
-                  borderRadius: 17,
-                  backgroundColor: hp ? hp.accent : "rgba(255,255,255,0.2)",
-                }}
-              >
-                <Ionicons name="images-outline" size={16} color={hp ? hp.onAccent : "#fff"} />
-                <Text style={{ color: hp ? hp.onAccent : "#fff", fontWeight: "800", fontSize: 13 }}>Album ảnh giải</Text>
-              </TouchableOpacity>
-            ) : null}
+            {/* Album ảnh + Video giải đấu (video: khi giải đã bắt đầu) nằm cạnh nhau */}
+            {(() => {
+              const showAlbum = albumOn && Array.isArray(tour?.photoAlbums) && tour.photoAlbums.some((a: any) => a?.url);
+              const st = String((tour as any)?.status || "").toLowerCase();
+              const startMs = tour?.startDate ? new Date(tour.startDate).getTime() : NaN;
+              const showVideo = st === "ongoing" || st === "finished" || (st !== "upcoming" && Number.isFinite(startMs) && Date.now() >= startMs);
+              if (!showAlbum && !showVideo) return null;
+              const pill = {
+                flexDirection: "row" as const,
+                alignItems: "center" as const,
+                gap: 6,
+                paddingHorizontal: 14,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: hp ? hp.accent : "rgba(255,255,255,0.2)",
+              };
+              const fg = hp ? hp.onAccent : "#fff";
+              return (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                  {showAlbum ? (
+                    <TouchableOpacity accessibilityRole="button" onPress={() => router.push(`/tournament/${id}/album` as any)} style={pill}>
+                      <Ionicons name="images-outline" size={16} color={fg} />
+                      <Text style={{ color: fg, fontWeight: "800", fontSize: 13 }}>Album ảnh giải</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {showVideo ? (
+                    <TouchableOpacity testID="register-hero-videos" accessibilityRole="button" onPress={() => router.push(`/tournament/${id}/videos` as any)} style={pill}>
+                      <Ionicons name="videocam-outline" size={16} color={fg} />
+                      <Text style={{ color: fg, fontWeight: "800", fontSize: 13 }}>Video giải đấu</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              );
+            })()}
           </View>
 
           {/* Stats Overlap */}

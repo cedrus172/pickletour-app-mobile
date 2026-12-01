@@ -78,6 +78,14 @@ const isLive = (m) =>
     String(m?.status || "").toLowerCase()
   );
 const isFinished = (m) => String(m?.status || "").toLowerCase() === "finished";
+// Giải đang diễn ra / đã kết thúc (theo status, không có thì theo ngày bắt đầu) → có lối tắt "Video giải đấu".
+const tournamentHasStarted = (t) => {
+  const s = String(t?.status || "").toLowerCase();
+  if (s === "ongoing" || s === "finished") return true;
+  if (s === "upcoming") return false;
+  const st = t?.startDate ? new Date(t.startDate).getTime() : NaN;
+  return Number.isFinite(st) && Date.now() >= st;
+};
 const isScheduled = (m) =>
   [
     "scheduled",
@@ -992,6 +1000,24 @@ export default function TournamentOverviewScreen() {
                     <Ionicons name="images" size={T.v2 ? 23 : 18} color={T.v2 ? sk("#F472B6", "#DB2777") : "#fff"} />
                   </View>
                   <Text numberOfLines={T.v2 ? undefined : 2} style={[S.shortcutText, T.v2 && O.shortcutText]}>Album ảnh</Text>
+                </Pressable>
+              ) : null}
+
+              {/* Video giải đấu: các trận đã live / có video — hiện khi giải đã bắt đầu */}
+              {tournamentHasStarted(tournament) ? (
+                <Pressable
+                  testID="overview-shortcut-videos" accessibilityRole="button" accessibilityLabel="Video giải đấu"
+                  onPress={() => go("/tournament/[id]/videos")}
+                  style={({ pressed }) => [
+                    S.shortcut,
+                    T.v2 && O.shortcut,
+                    { opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <View style={[S.shortcutIcon, { backgroundColor: "#E11D48" }, T.v2 && O.shortcutIcon]}>
+                    <Ionicons name="videocam" size={T.v2 ? 23 : 18} color={T.v2 ? sk("#FB7185", "#E11D48") : "#fff"} />
+                  </View>
+                  <Text numberOfLines={T.v2 ? undefined : 2} style={[S.shortcutText, T.v2 && O.shortcutText]}>Video giải đấu</Text>
                 </Pressable>
               ) : null}
 
