@@ -360,7 +360,7 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         contentCount={items.length}
         registration={`${totalReg} đội`}
         onZalo={() => Linking.openURL(zalo)}
-        onAlbum={sharedAlbum ? () => router.push(`/tournament/${items[0]?._id}/album` as any) : undefined}
+        onAlbum={sharedAlbum ? () => router.push(`/tournament/${items.find((x) => x?.eventSlug)?.eventSlug || items[0]?._id}/album` as any) : undefined}
         onVideo={
           gstatus !== "upcoming" && items[0]?._id
             ? () => {

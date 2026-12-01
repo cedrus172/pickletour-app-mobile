@@ -39,6 +39,7 @@ import {
   useLazyGetAlbumPhotoFacesQuery,
   useSetAlbumPhotoAvatarMutation,
   useSetTournamentAlbumCoverMutation,
+  useGetTournamentEventBySlugQuery,
   useIdentifyAlbumFaceMutation,
 } from "@/slices/tournamentsApiSlice";
 
@@ -85,8 +86,29 @@ function Chip({ label, active, onPress, icon, C }: any) {
   );
 }
 
+// Link gọn theo mã sự kiện: /tournament/<mã>/album (vd "thanhnamtour3") → album của sự kiện
+// (các nội dung cùng sự kiện dùng chung album, lấy nội dung đầu tiên).
+const HEX24 = /^[0-9a-f]{24}$/i;
 export default function TournamentAlbumScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id: param } = useLocalSearchParams<{ id: string }>();
+  const raw = String(param || "");
+  const isSlug = !!raw && !HEX24.test(raw);
+  const { data: eventRes, isError } = useGetTournamentEventBySlugQuery(raw, { skip: !isSlug });
+  const C = useThemeTokens();
+  if (!isSlug) return <AlbumScreenInner id={raw} />;
+  const ids: string[] = (eventRes as any)?.ids || [];
+  if (!ids.length) {
+    return (
+      <View style={[styles.root, styles.empty, { backgroundColor: C.bg }]}>
+        <Stack.Screen options={{ headerShown: true, title: "Album ảnh", headerBackTitle: "Quay lại" }} />
+        {isError ? <Text style={{ color: C.sub }}>Không tìm thấy giải với đường dẫn này.</Text> : <ActivityIndicator color={C.primary} />}
+      </View>
+    );
+  }
+  return <AlbumScreenInner id={ids[0]} eventName={String((eventRes as any)?.name || "")} />;
+}
+
+function AlbumScreenInner({ id, eventName = "" }: { id: string; eventName?: string }) {
   const C = useThemeTokens();
   // Tính năng bật/tắt ở admin: tìm ảnh theo khuôn mặt, "Đây là ai?".
   const featureOn = useFeatureFlags();
@@ -231,8 +253,9 @@ export default function TournamentAlbumScreen() {
   const currentAlbum: any = albums.find((a: any) => a.index === albumIndex) || albums[0] || null;
   const isDark = C.statusBar === "light";
   const nameParts = String(tour?.name || "").split(/\s+[•·]\s+/);
-  const heroTitle = nameParts[0] || title;
-  const heroSub = nameParts.slice(1).join(" · ");
+  const heroTitle = eventName || nameParts[0] || title;
+  // Mở bằng mã sự kiện: tên sự kiện chung, không hiện nhãn nội dung riêng.
+  const heroSub = eventName ? "" : nameParts.slice(1).join(" · ");
   const dateText = fmtDateRange(tour?.startDate, tour?.endDate);
   const photoTotal = Number(currentAlbum?.photoCount ?? info?.total ?? 0);
   const heroSrc = currentAlbum?.coverHero || String(currentAlbum?.cover || "").replace(/=w\d+$/, "=w1600");

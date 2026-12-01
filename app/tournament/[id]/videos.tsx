@@ -23,6 +23,7 @@ type VideoItem = {
   matchId: string;
   tid: string;
   tournamentName: string;
+  roundLabel: string;
   code: string;
   court: string;
   at: number;
@@ -101,8 +102,25 @@ function playersOf(m: any, side: "A" | "B"): VPlayer[] {
     });
 }
 
+/** Vòng đấu: knock-out đặt tên theo số vòng còn lại (Chung kết / Bán kết / Tứ kết / Vòng N đội),
+ *  vòng bảng → "Vòng bảng", còn lại "Vòng N". `maxRound` = vòng cuối của nhánh (tính trên mọi trận của giải). */
+function roundLabelOf(m: any, maxRound: number): string {
+  const type = String(m?.bracket?.type || "").toLowerCase();
+  const round = Number(m?.round) || 0;
+  if (m?.isThirdPlace || m?.meta?.thirdPlace) return "Tranh hạng 3";
+  if (/group|round_?robin|gsl/.test(type)) return "Vòng bảng";
+  if (type === "knockout" && round > 0 && maxRound >= round) {
+    const left = maxRound - round;
+    if (left === 0) return "Chung kết";
+    if (left === 1) return "Bán kết";
+    if (left === 2) return "Tứ kết";
+    return `Vòng ${2 ** (left + 1)} đội`;
+  }
+  return round ? `Vòng ${round}` : "";
+}
+
 /** Trận → video (null nếu trận chưa có video xem được). */
-function toVideo(m: any, tid: string): VideoItem | null {
+function toVideo(m: any, tid: string, maxRound = 0): VideoItem | null {
   const streams: any[] = Array.isArray(m?.streams) ? m.streams : [];
   const ready = streams.find((s) => (s?.ready === true || s?.status === "ready") && (s?.playUrl || s?.openUrl || s?.embedUrl));
   const link = String(ready?.openUrl || ready?.playUrl || ready?.embedUrl || (typeof m?.video === "string" ? m.video : "") || "").trim();
@@ -124,6 +142,7 @@ function toVideo(m: any, tid: string): VideoItem | null {
     matchId: String(m?._id || ""),
     tid,
     tournamentName,
+    roundLabel: roundLabelOf(m, maxRound),
     code,
     court,
     at: ms(m?.startedAt) || ms(m?.scheduledAt) || ms(m?.finishedAt),
@@ -136,7 +155,7 @@ function toVideo(m: any, tid: string): VideoItem | null {
     provider: String(ready?.providerLabel || PROVIDER_LABEL[kind] || "Video"),
     kind,
     thumb: ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : "",
-    search: fold(`${nameA} ${nameB} ${code} san ${court} ${court}`),
+    search: fold(`${nameA} ${nameB} ${code} san ${court} ${court} ${roundLabelOf(m, maxRound)}`),
   };
 }
 
@@ -211,7 +230,7 @@ function VideoCard({ item, width, C, showContent, onPress }: { item: VideoItem; 
   // Video YouTube chưa có ảnh thu nhỏ (đang xử lý / riêng tư) → hiện khung tối + biểu tượng thay vì ô trống.
   const [thumbFailed, setThumbFailed] = useState(false);
   useEffect(() => setThumbFailed(false), [item.thumb]);
-  const sub = showContent ? subLabel(item.tournamentName) : "";
+  const sub = [showContent ? subLabel(item.tournamentName) : "", item.roundLabel].filter(Boolean).join(" · ");
   const meta = [item.court ? `Sân ${item.court}` : "", fmtDateTime(item.at)].filter(Boolean).join(" · ");
   return (
     <Pressable
@@ -309,7 +328,15 @@ export default function TournamentVideosScreen() {
     () =>
       tids.map((tid) => {
         const d = loaded[tid];
-        const videos = (d?.list || []).map((m) => toVideo(m, tid)).filter(Boolean) as VideoItem[];
+        // Vòng cuối của từng nhánh (theo mọi trận của giải, kể cả trận chưa có video) để gọi tên Tứ kết/Bán kết…
+        const maxByBracket: Record<string, number> = {};
+        for (const m of d?.list || []) {
+          const b = String(m?.bracket?._id || m?.bracket || "");
+          maxByBracket[b] = Math.max(maxByBracket[b] || 0, Number(m?.round) || 0);
+        }
+        const videos = (d?.list || [])
+          .map((m) => toVideo(m, tid, maxByBracket[String(m?.bracket?._id || m?.bracket || "")] || 0))
+          .filter(Boolean) as VideoItem[];
         const name = String(d?.list?.[0]?.tournament?.name || "");
         return { tid, name, videos, loading: !d || d.loading, error: !!d?.error };
       }),
