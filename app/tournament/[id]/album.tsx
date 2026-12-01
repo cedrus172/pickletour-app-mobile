@@ -23,6 +23,8 @@ import * as ImageManipulator from "expo-image-manipulator";
 import { useSelector } from "react-redux";
 import PlayerSelector from "@/components/PlayerSelector";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import AlbumGuideRN, { albumGuideSeen, type GuideRect, type GuideStep } from "@/components/album/AlbumGuideRN";
 
 import { Text } from "@/components/ui/i18nText";
 import AppModal from "@/components/ui/AppModal";
@@ -36,6 +38,7 @@ import {
   useSearchAlbumFacesMutation,
   useLazyGetAlbumPhotoFacesQuery,
   useSetAlbumPhotoAvatarMutation,
+  useSetTournamentAlbumCoverMutation,
   useIdentifyAlbumFaceMutation,
 } from "@/slices/tournamentsApiSlice";
 
@@ -49,6 +52,20 @@ try {
 type Photo = { id: string; name: string; thumb: string; full: string; download: string };
 type Folder = { id: string; name: string };
 const PAGE_SIZE = 60;
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+// "28–29/11/2026", "30/11 – 01/12/2026", "28/11/2026"
+function fmtDateRange(a?: string, b?: string) {
+  const s = a ? new Date(a) : null;
+  const e = b ? new Date(b) : null;
+  if (!s || Number.isNaN(s.getTime())) return "";
+  const full = (d: Date) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  if (!e || Number.isNaN(e.getTime()) || full(s) === full(e)) return full(s);
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) return `${pad2(s.getDate())}–${full(e)}`;
+  if (s.getFullYear() === e.getFullYear()) return `${pad2(s.getDate())}/${pad2(s.getMonth() + 1)} – ${full(e)}`;
+  return `${full(s)} – ${full(e)}`;
+}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function Chip({ label, active, onPress, icon, C }: any) {
   return (
@@ -81,8 +98,9 @@ export default function TournamentAlbumScreen() {
   const cell = Math.floor((width - 16 * 2 - gap * (cols - 1)) / cols);
 
   const { data: tour } = useGetTournamentQuery(id);
-  const { data: albumsRes, isLoading: albumsLoading } = useGetTournamentAlbumsQuery(id);
+  const { data: albumsRes, isLoading: albumsLoading, refetch: refetchAlbums } = useGetTournamentAlbumsQuery(id);
   const albums = albumsRes?.albums || [];
+  const canEdit = !!albumsRes?.canEdit;
   const [fetchPage] = useLazyGetTournamentAlbumPhotosQuery();
 
   const [albumIndex, setAlbumIndex] = useState(0);
@@ -208,10 +226,105 @@ export default function TournamentAlbumScreen() {
   };
 
   const title = useMemo(() => albums[albumIndex]?.title || "Album ảnh", [albums, albumIndex]);
+  const currentAlbum: any = albums.find((a: any) => a.index === albumIndex) || albums[0] || null;
+  const isDark = C.statusBar === "light";
+  const nameParts = String(tour?.name || "").split(/\s+[•·]\s+/);
+  const heroTitle = nameParts[0] || title;
+  const heroSub = nameParts.slice(1).join(" · ");
+  const dateText = fmtDateRange(tour?.startDate, tour?.endDate);
+  const photoTotal = Number(currentAlbum?.photoCount ?? info?.total ?? 0);
+  const heroSrc = currentAlbum?.coverHero || String(currentAlbum?.cover || "").replace(/=w\d+$/, "=w1600");
+  const heroH = Math.min(Math.round(height * 0.6), 560);
+
+  // BTC/admin: đặt ảnh bìa (dùng chung cho mọi nội dung gắn cùng thư mục Drive)
+  const [saveCover, { isLoading: savingCover }] = useSetTournamentAlbumCoverMutation();
+  const setCover = useCallback(
+    async (photo?: Photo) => {
+      if (!photo) return;
+      try {
+        await saveCover({ id, index: currentAlbum?.index ?? albumIndex, fileId: photo.id }).unwrap();
+        await refetchAlbums();
+        setViewer(-1);
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+        Alert.alert("Đã đặt ảnh bìa", "Ảnh này đã thành ảnh bìa của album.");
+      } catch (e: any) {
+        Alert.alert("Không đổi được ảnh bìa", e?.data?.message || "Vui lòng thử lại.");
+      }
+    },
+    [saveCover, id, currentAlbum?.index, albumIndex, refetchAlbums],
+  );
+
+  // ---- Hướng dẫn nhanh: cuộn tới phần cần chỉ rồi đo vị trí (theo toạ độ của màn này)
+  const listRef = useRef<FlatList<Photo>>(null);
+  const rootRef = useRef<View>(null);
+  const scrollY = useRef(0);
+  const targets = useRef<Record<string, View | null>>({});
+  const bind = (key: string) => (el: View | null) => {
+    targets.current[key] = el;
+  };
+  const [guideOpen, setGuideOpen] = useState(false);
+  const inWindow = (el: View | null) =>
+    new Promise<GuideRect | null>((resolve) => {
+      if (!el) return resolve(null);
+      el.measureInWindow((x, y, w, h) => resolve(w && h ? { x, y, w, h } : null));
+    });
+  const measureTarget = useCallback(
+    async (target?: string): Promise<GuideRect | null> => {
+      const el = target ? targets.current[target] : null;
+      const root = await inWindow(rootRef.current);
+      let r = await inWindow(el);
+      if (!r || !root) return null;
+      const want = root.y + root.h * 0.3;
+      if (r.y < root.y + 40 || r.y + r.h > root.y + root.h - 260) {
+        listRef.current?.scrollToOffset({ offset: Math.max(0, scrollY.current + (r.y - want)), animated: true });
+        await wait(420);
+        r = await inWindow(el);
+        if (!r) return null;
+      }
+      return { x: r.x - root.x, y: r.y - root.y, w: r.w, h: r.h };
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!photos.length) return undefined;
+    let alive = true;
+    const t = setTimeout(async () => {
+      if (alive && !(await albumGuideSeen())) setGuideOpen(true);
+    }, 900);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [photos.length]);
+  const guideSteps = useMemo(() => {
+    const list: GuideStep[] = [
+      { key: "here", target: "grid-head", title: "Album của bạn ở đây", body: `Kéo xuống dưới ảnh bìa là thấy toàn bộ ảnh của giải${rootFolders.length ? ", chia theo từng mục" : ""}.` },
+      { key: "open", target: "photo", title: "Mở ảnh lớn", body: "Chạm một ảnh để xem cỡ lớn. Cứ cuộn tiếp, ảnh mới sẽ tự hiện thêm." },
+      { key: "swipe", target: "photo", title: "Lướt và phóng to", body: "Trong trình xem: vuốt sang trái, phải để qua ảnh khác, chụm hai ngón để phóng to." },
+    ];
+    if (faceOn) {
+      list.push(
+        { key: "me", target: "find-me", title: "Tìm đúng ảnh của bạn", body: "Bấm “Tìm ảnh của tôi”, dùng ảnh đại diện hoặc chụp một ảnh selfie rõ mặt. Album sẽ chỉ còn ảnh có bạn. Ảnh bạn gửi không được lưu lại." },
+        { key: "person", target: "photo", title: "Tìm ảnh một người", body: "Đang xem một ảnh, bấm nút quét màu xanh lá để gom mọi ảnh có người đó. Ảnh nhiều người thì chạm vào khuôn mặt cần tìm." },
+      );
+    }
+    if (identifyOn) {
+      list.push({ key: "who", target: "photo", title: "Đây là ai?", body: "Bấm nút hình người màu xanh dương để biết người trong ảnh là VĐV nào đã đăng ký giải." });
+    }
+    list.push(
+      { key: "save", target: "photo", title: "Lưu ảnh về máy", body: "Nút mũi tên tải xuống ở góc trên lưu ảnh cỡ lớn vào thư viện ảnh; nút chia sẻ để gửi qua Zalo, Messenger." },
+      { key: "back", target: "photo", title: "Trở về lưới ảnh", body: "Bấm nút ✕ ở góc trên để đóng trình xem." },
+    );
+    if (canEdit) {
+      list.push({ key: "cover", target: "cover-btn", title: "Đặt ảnh bìa", body: "Dành cho ban tổ chức: mở ảnh đẹp nhất rồi bấm nút ảnh bìa ở góc trên. Ảnh bìa dùng chung cho mọi nội dung gắn cùng album." });
+    }
+    list.push({ key: "ready", target: "guide-btn", title: "Sẵn sàng", body: "Cần xem lại? Nút Hướng dẫn luôn nằm ngay dưới ảnh bìa." });
+    return list;
+  }, [faceOn, identifyOn, canEdit, rootFolders.length]);
 
   return (
-    <View style={[styles.root, { backgroundColor: C.bg }]}>
-      <Stack.Screen options={{ headerShown: true, title: "Album ảnh", headerBackTitle: "Quay lại" }} />
+    <View ref={rootRef} collapsable={false} style={[styles.root, { backgroundColor: C.bg }]}>
+      <Stack.Screen options={{ headerShown: !currentAlbum, title: "Album ảnh", headerBackTitle: "Quay lại" }} />
       {albumsLoading ? (
         <ActivityIndicator color={C.primary} style={{ marginTop: 40 }} />
       ) : !albums.length ? (
@@ -221,6 +334,11 @@ export default function TournamentAlbumScreen() {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
+          onScroll={(e) => {
+            scrollY.current = e.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={32}
           data={shownPhotos}
           key={`grid-${cols}`}
           numColumns={cols}
@@ -233,27 +351,89 @@ export default function TournamentAlbumScreen() {
           onEndReachedThreshold={0.6}
           onEndReached={loadMore}
           ListHeaderComponent={
-            <View style={{ paddingTop: 12, paddingBottom: 6, gap: 8 }}>
-              <Text style={[styles.title, { color: C.text }]} numberOfLines={2}>
-                {tour?.name || title}
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                {faceOn ? (
-                <Pressable
-                  testID="album-face-search"
-                  accessibilityRole="button"
-                  onPress={askFaceSearch}
-                  disabled={searching}
-                  style={[styles.faceBtn, { backgroundColor: faceResult ? C.card : C.primary, borderColor: C.primary }]}
-                >
-                  {searching ? (
-                    <ActivityIndicator color={faceResult ? C.primary : "#fff"} />
-                  ) : (
-                    <Ionicons name="scan-outline" size={17} color={faceResult ? C.primary : "#fff"} />
-                  )}
-                  <Text style={{ color: faceResult ? C.primary : "#fff", fontWeight: "800" }}>Tìm ảnh của tôi</Text>
-                </Pressable>
+            <View style={{ paddingBottom: 6, gap: 8 }}>
+              {/* Ảnh bìa toàn chiều ngang + tên giải, ngày, địa điểm, Tìm ảnh của tôi */}
+              <View style={{ marginHorizontal: -16, height: heroH, backgroundColor: "#020b1c", overflow: "hidden" }}>
+                {heroSrc ? (
+                  <ExpoImage source={{ uri: heroSrc }} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={{ top: "35%" }} transition={200} cachePolicy="memory-disk" />
                 ) : null}
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={["rgba(2,11,28,0.55)", "rgba(2,11,28,0)", "rgba(2,11,28,0.1)", "rgba(2,11,28,0.86)", isDark ? C.bg : "rgba(2,11,28,0.94)"]}
+                  locations={[0, 0.22, 0.42, 0.78, 1]}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.heroTop}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={() => router.back()} style={styles.glassCircle}>
+                    <Ionicons name="chevron-back" size={22} color="#fff" />
+                  </Pressable>
+                  {canEdit ? (
+                    <View ref={bind("cover-btn")} collapsable={false}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => Alert.alert(currentAlbum?.coverChosen ? "Đổi ảnh bìa" : "Chọn ảnh bìa", "Mở một ảnh trong album rồi bấm nút ảnh bìa ở góc trên để đặt làm ảnh bìa.")}
+                        style={styles.glassPill}
+                      >
+                        <Ionicons name="image-outline" size={16} color="#fff" />
+                        <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>{currentAlbum?.coverChosen ? "Đổi ảnh bìa" : "Chọn ảnh bìa"}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+                <View style={styles.heroBottom}>
+                  {heroSub ? (
+                    <View style={styles.heroChip}>
+                      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }} numberOfLines={1}>{heroSub}</Text>
+                    </View>
+                  ) : null}
+                  <Text style={styles.heroTitle} numberOfLines={3}>{heroTitle}</Text>
+                  {dateText ? (
+                    <View style={styles.heroMeta}>
+                      <Ionicons name="calendar-outline" size={14} color="rgba(255,255,255,0.82)" />
+                      <Text style={styles.heroMetaText}>{dateText}</Text>
+                    </View>
+                  ) : null}
+                  {tour?.location ? (
+                    <View style={styles.heroMeta}>
+                      <Ionicons name="location-outline" size={14} color="rgba(255,255,255,0.82)" />
+                      <Text style={styles.heroMetaText} numberOfLines={2}>{tour.location}</Text>
+                    </View>
+                  ) : null}
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10 }}>
+                    {faceOn ? (
+                      <View ref={bind("find-me")} collapsable={false}>
+                        <Pressable
+                          testID="album-face-search"
+                          accessibilityRole="button"
+                          onPress={askFaceSearch}
+                          disabled={searching}
+                          style={[styles.faceBtn, { backgroundColor: C.primary, borderColor: C.primary }]}
+                        >
+                          {searching ? <ActivityIndicator color="#fff" /> : <Ionicons name="scan-outline" size={17} color="#fff" />}
+                          <Text style={{ color: "#fff", fontWeight: "800" }}>Tìm ảnh của tôi</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                    {photoTotal ? (
+                      <Text style={{ color: "rgba(255,255,255,0.75)", fontSize: 13 }}>
+                        <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>{photoTotal.toLocaleString("vi-VN")}</Text> ảnh
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+              <View ref={bind("grid-head")} collapsable={false} style={styles.toolbar}>
+                <Text style={{ color: C.sub, fontSize: 13, flex: 1 }}>
+                  Tổng cộng <Text style={{ color: C.text, fontWeight: "800", fontSize: 13 }}>{photoTotal.toLocaleString("vi-VN")}</Text> ảnh
+                </Text>
+                <View ref={bind("guide-btn")} collapsable={false}>
+                  <Pressable accessibilityRole="button" onPress={() => setGuideOpen(true)} style={[styles.guideBtn, { borderColor: C.border }]}>
+                    <Ionicons name="help-circle-outline" size={16} color={C.primary} />
+                    <Text style={{ color: C.primary, fontWeight: "700", fontSize: 13 }}>Hướng dẫn</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 {faceResult ? (
                   <Pressable accessibilityRole="button" onPress={() => { setFaceResult(null); setFaceTarget(""); setViewer(-1); }} style={styles.faceBack}>
                     <Text style={{ color: C.primary, fontWeight: "700" }}>← Xem tất cả ảnh</Text>
@@ -310,7 +490,13 @@ export default function TournamentAlbumScreen() {
             </View>
           }
           renderItem={({ item, index }) => (
-            <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.name} onPress={() => setViewer(index)}>
+            <Pressable
+              ref={index === 0 ? (bind("photo") as any) : undefined}
+              collapsable={false}
+              accessibilityRole="imagebutton"
+              accessibilityLabel={item.name}
+              onPress={() => setViewer(index)}
+            >
               <ExpoImage
                 source={{ uri: item.thumb }}
                 style={{ width: cell, height: cell, borderRadius: 6, backgroundColor: C.card }}
@@ -344,12 +530,17 @@ export default function TournamentAlbumScreen() {
           if (!faceResult && i >= photos.length - 3) loadMore();
         }}
         onClose={() => setViewer(-1)}
+        canEdit={canEdit}
+        coverId={currentAlbum?.coverChosen ? currentAlbum?.coverId : ""}
+        savingCover={savingCover}
+        onSetCover={setCover}
       />
+      <AlbumGuideRN open={guideOpen} steps={guideSteps} measure={measureTarget} onClose={() => setGuideOpen(false)} />
     </View>
   );
 }
 
-function PhotoViewer({ photos, index, total, width, height, onIndex, onClose, isAdmin, tournamentId, albumIndex, loggedIn, searching, onFindPerson, faceOn = true, identifyOn = true }: any) {
+function PhotoViewer({ photos, index, total, width, height, onIndex, onClose, isAdmin, tournamentId, albumIndex, loggedIn, searching, onFindPerson, faceOn = true, identifyOn = true, canEdit = false, coverId = "", savingCover = false, onSetCover }: any) {
   // "Tìm ảnh người này": lấy các khuôn mặt trong ảnh; 1 mặt → tìm ngay, nhiều mặt → cho chọn
   const [getFaces, { isFetching: loadingFaces }] = useLazyGetAlbumPhotoFacesQuery();
   const [pickFaces, setPickFaces] = useState<any[] | null>(null);
@@ -506,6 +697,22 @@ function PhotoViewer({ photos, index, total, width, height, onIndex, onClose, is
             <Pressable accessibilityRole="button" accessibilityLabel="Đây là ai?" disabled={loadingFaces || identifying} onPress={() => findPerson("identify")} style={[styles.viewerBtn, { backgroundColor: "rgba(20,102,242,0.85)" }]}>
               {identifying ? <ActivityIndicator color="#fff" /> : <Ionicons name="person-outline" size={22} color="#fff" />}
             </Pressable>
+            ) : null}
+            {canEdit ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={coverId && coverId === current?.id ? "Đang là ảnh bìa" : "Đặt làm ảnh bìa"}
+                disabled={savingCover || (!!coverId && coverId === current?.id)}
+                onPress={() =>
+                  Alert.alert("Đặt làm ảnh bìa?", "Ảnh này sẽ thành ảnh bìa của album (dùng chung cho mọi nội dung gắn cùng album).", [
+                    { text: "Huỷ", style: "cancel" },
+                    { text: "Đặt làm ảnh bìa", onPress: () => onSetCover?.(current) },
+                  ])
+                }
+                style={[styles.viewerBtn, { backgroundColor: coverId && coverId === current?.id ? "rgba(245,158,11,0.95)" : "rgba(245,158,11,0.8)" }]}
+              >
+                {savingCover ? <ActivityIndicator color="#fff" /> : <Ionicons name={coverId && coverId === current?.id ? "image" : "image-outline"} size={22} color="#fff" />}
+              </Pressable>
             ) : null}
             {isAdmin ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Đặt làm ảnh đại diện VĐV" onPress={() => setAvatarOpen(true)} style={styles.viewerBtn}>
@@ -687,6 +894,16 @@ const styles = StyleSheet.create({
   viewerBtn: { backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 22, padding: 10 },
   faceBtn: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 14, height: 38, borderRadius: 19, borderWidth: 1 },
   faceBack: { paddingHorizontal: 10, height: 38, justifyContent: "center" },
+  heroTop: { position: "absolute", top: 12, left: 14, right: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  glassCircle: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(10,16,30,0.5)", borderWidth: 1, borderColor: "rgba(255,255,255,0.25)" },
+  glassPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 18, backgroundColor: "rgba(10,16,30,0.5)", borderWidth: 1, borderColor: "rgba(255,255,255,0.25)" },
+  heroBottom: { position: "absolute", left: 16, right: 16, bottom: 18, gap: 4 },
+  heroChip: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: "rgba(255,255,255,0.24)", marginBottom: 6 },
+  heroTitle: { color: "#fff", fontSize: 26, lineHeight: 29, fontWeight: "900", textTransform: "uppercase", textShadowColor: "rgba(0,0,0,0.45)", textShadowRadius: 12 },
+  heroMeta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  heroMetaText: { color: "rgba(255,255,255,0.82)", fontSize: 13, flex: 1 },
+  toolbar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 },
+  guideBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, height: 32, borderRadius: 16, borderWidth: 1 },
   avatarOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.55)" },
   avatarSheet: { margin: 14, marginTop: 60, padding: 16, borderRadius: 18, borderWidth: 1, gap: 12 },
   avatarTitle: { fontSize: 17, fontWeight: "900", color: "#0B1B3A" },

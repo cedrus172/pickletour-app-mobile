@@ -168,6 +168,14 @@ export const tournamentsApiSlice = apiSlice.injectEndpoints({
         method: "POST",
       }),
     }),
+    // BTC/admin đặt ảnh bìa album (fileId "" = bỏ ảnh bìa đã chọn)
+    setTournamentAlbumCover: builder.mutation({
+      query: ({ id, index, fileId }) => ({
+        url: `/api/tournaments/${id}/albums/${index}/cover`,
+        method: "POST",
+        body: { fileId: fileId || "" },
+      }),
+    }),
     setAlbumPhotoAvatar: builder.mutation({
       query: ({ id, index, fileId, userId }) => ({
         url: `/api/tournaments/${id}/albums/${index}/photos/${fileId}/set-avatar`,
@@ -1052,6 +1060,7 @@ export const {
   useSearchAlbumFacesMutation,
   useLazyGetAlbumPhotoFacesQuery,
   useSetAlbumPhotoAvatarMutation,
+  useSetTournamentAlbumCoverMutation,
   useIdentifyAlbumFaceMutation,
   useLazyGetTournamentAlbumPhotosQuery,
   useListTournamentsQuery,
