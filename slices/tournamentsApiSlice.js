@@ -204,9 +204,9 @@ export const tournamentsApiSlice = apiSlice.injectEndpoints({
       keepUnusedDataFor: 300,
     }),
     getTournamentAlbumPhotos: builder.query({
-      query: ({ id, index, folder, page = 1, limit = 60 }) => ({
+      query: ({ id, index, folder, tag, page = 1, limit = 60 }) => ({
         url: `/api/tournaments/${id}/albums/${index}`,
-        params: { ...(folder ? { folder } : {}), page, limit },
+        params: { ...(folder ? { folder } : {}), ...(tag ? { tag } : {}), page, limit },
       }),
       keepUnusedDataFor: 300,
     }),

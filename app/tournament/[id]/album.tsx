@@ -105,6 +105,8 @@ export default function TournamentAlbumScreen() {
 
   const [albumIndex, setAlbumIndex] = useState(0);
   const [folder, setFolder] = useState("");
+  // Bộ lọc nhanh theo nhãn ảnh (vd. "award" = ảnh trao giải)
+  const [tag, setTag] = useState("");
   const [rootFolders, setRootFolders] = useState<Folder[]>([]);
   const [rootHasPhotos, setRootHasPhotos] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -183,11 +185,11 @@ export default function TournamentAlbumScreen() {
       setLoading(true);
       setError("");
       try {
-        const res: any = await fetchPage({ id, index: albumIndex, folder, page: nextPage, limit: PAGE_SIZE }, true).unwrap();
+        const res: any = await fetchPage({ id, index: albumIndex, folder: tag ? "" : folder, tag, page: nextPage, limit: PAGE_SIZE }, true).unwrap();
         if (req !== reqRef.current) return;
         setInfo(res);
         setPage(res.page);
-        if (res.folder?.isRoot) {
+        if (res.folder?.isRoot && !res.tag) {
           setRootFolders(res.folders || []);
           setRootHasPhotos(res.total > 0);
         }
@@ -198,7 +200,7 @@ export default function TournamentAlbumScreen() {
         if (req === reqRef.current) setLoading(false);
       }
     },
-    [fetchPage, id, albumIndex, folder],
+    [fetchPage, id, albumIndex, folder, tag],
   );
 
   useEffect(() => {
@@ -210,7 +212,7 @@ export default function TournamentAlbumScreen() {
 
   // Thư mục gốc chỉ chứa thư mục con (vd. 4.4 / 4.8) → mở thư mục trùng tên nội dung giải, không có thì thư mục đầu.
   useEffect(() => {
-    if (folder || !info?.folder?.isRoot || info.total || !info.folders?.length) return;
+    if (tag || folder || !info?.folder?.isRoot || info.total || !info.folders?.length) return;
     const name = String(tour?.name || "").toLowerCase();
     const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const match = info.folders.find((f: Folder) => {
@@ -315,12 +317,15 @@ export default function TournamentAlbumScreen() {
       { key: "save", target: "photo", title: "Lưu ảnh về máy", body: "Nút mũi tên tải xuống ở góc trên lưu ảnh cỡ lớn vào thư viện ảnh; nút chia sẻ để gửi qua Zalo, Messenger." },
       { key: "back", target: "photo", title: "Trở về lưới ảnh", body: "Bấm nút ✕ ở góc trên để đóng trình xem." },
     );
+    if ((currentAlbum?.tags || []).some((tg: any) => tg.key === "award")) {
+      list.push({ key: "award", target: "tag-award", title: "Xem nhanh ảnh trao giải", body: "Bấm “Ảnh trao giải” để chỉ còn ảnh bục nhận giải, cúp và bảng thưởng. Bấm lần nữa để trở về toàn bộ album." });
+    }
     if (canEdit) {
       list.push({ key: "cover", target: "cover-btn", title: "Đặt ảnh bìa", body: "Dành cho ban tổ chức: mở ảnh đẹp nhất rồi bấm nút ảnh bìa ở góc trên. Ảnh bìa dùng chung cho mọi nội dung gắn cùng album." });
     }
     list.push({ key: "ready", target: "guide-btn", title: "Sẵn sàng", body: "Cần xem lại? Nút Hướng dẫn luôn nằm ngay dưới ảnh bìa." });
     return list;
-  }, [faceOn, identifyOn, canEdit, rootFolders.length]);
+  }, [faceOn, identifyOn, canEdit, rootFolders.length, currentAlbum?.tags]);
 
   return (
     <View ref={rootRef} collapsable={false} style={[styles.root, { backgroundColor: C.bg }]}>
@@ -423,9 +428,27 @@ export default function TournamentAlbumScreen() {
                 </View>
               </View>
               <View ref={bind("grid-head")} collapsable={false} style={styles.toolbar}>
-                <Text style={{ color: C.sub, fontSize: 13, flex: 1 }}>
+                <Text style={{ color: C.sub, fontSize: 13, flexGrow: 1 }}>
                   Tổng cộng <Text style={{ color: C.text, fontWeight: "800", fontSize: 13 }}>{photoTotal.toLocaleString("vi-VN")}</Text> ảnh
                 </Text>
+                {(currentAlbum?.tags || []).map((tg: any) => (
+                  <View key={tg.key} ref={bind(`tag-${tg.key}`)} collapsable={false}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setFaceResult(null);
+                        setFaceTarget("");
+                        setTag(tag === tg.key ? "" : tg.key);
+                      }}
+                      style={[styles.guideBtn, { borderColor: "#F59E0B", backgroundColor: tag === tg.key ? "#F59E0B" : "transparent" }]}
+                    >
+                      <Ionicons name="trophy" size={14} color={tag === tg.key ? "#fff" : "#F59E0B"} />
+                      <Text style={{ color: tag === tg.key ? "#fff" : "#F59E0B", fontWeight: "800", fontSize: 13 }}>
+                        {tg.label} · {tg.count}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ))}
                 <View ref={bind("guide-btn")} collapsable={false}>
                   <Pressable accessibilityRole="button" onPress={() => setGuideOpen(true)} style={[styles.guideBtn, { borderColor: C.border }]}>
                     <Ionicons name="help-circle-outline" size={16} color={C.primary} />
@@ -453,7 +476,7 @@ export default function TournamentAlbumScreen() {
                 </Text>
                 </View>
               ) : null}
-              {!faceResult && albums.length > 1 ? (
+              {!faceResult && !tag && albums.length > 1 ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                   {albums.map((a: any) => (
                     <Chip
@@ -471,7 +494,7 @@ export default function TournamentAlbumScreen() {
                   ))}
                 </ScrollView>
               ) : null}
-              {!faceResult && rootFolders.length ? (
+              {!faceResult && !tag && rootFolders.length ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                   {rootHasPhotos ? (
                     <Chip C={C} icon="images-outline" label="Chung" active={!folder} onPress={() => setFolder("")} />
@@ -483,7 +506,9 @@ export default function TournamentAlbumScreen() {
               ) : null}
               {!faceResult ? (
                 <Text style={{ color: C.sub, fontSize: 13 }}>
-                  {info ? `${info.folder?.name ? `${info.folder.name} · ` : ""}${info.total} ảnh` : " "}
+                  {info
+                    ? `${tag ? `${(currentAlbum?.tags || []).find((tg: any) => tg.key === tag)?.label || "Đang lọc"} · ` : info.folder?.name ? `${info.folder.name} · ` : ""}${info.total} ảnh`
+                    : " "}
                 </Text>
               ) : null}
               {error ? <Text style={{ color: "#ef4444" }}>{error}</Text> : null}
@@ -902,7 +927,7 @@ const styles = StyleSheet.create({
   heroTitle: { color: "#fff", fontSize: 26, lineHeight: 29, fontWeight: "900", textTransform: "uppercase", textShadowColor: "rgba(0,0,0,0.45)", textShadowRadius: 12 },
   heroMeta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
   heroMetaText: { color: "rgba(255,255,255,0.82)", fontSize: 13, flex: 1 },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10 },
+  toolbar: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 10 },
   guideBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, height: 32, borderRadius: 16, borderWidth: 1 },
   avatarOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.55)" },
   avatarSheet: { margin: 14, marginTop: 60, padding: 16, borderRadius: 18, borderWidth: 1, gap: 12 },
