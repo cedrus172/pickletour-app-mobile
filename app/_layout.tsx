@@ -2479,6 +2479,20 @@ function RootLayout() {
                             />
 
                             <Stack.Screen
+                              name="clubs/[id]/bills"
+                              options={{
+                                headerShown: false,
+                              }}
+                            />
+
+                            <Stack.Screen
+                              name="clubs/[id]/manage"
+                              options={{
+                                headerShown: false,
+                              }}
+                            />
+
+                            <Stack.Screen
                               name="guide/index"
                               options={{
                                 title: t("Hướng dẫn"),

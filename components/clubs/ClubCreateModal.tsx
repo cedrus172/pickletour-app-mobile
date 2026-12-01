@@ -1,43 +1,30 @@
-// components/clubs/ClubCreateModal.tsx
-import React, {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useCallback,
-} from "react";
+// components/clubs/ClubCreateModal.tsx — Form tạo / sửa CLB (theo phong cách màn Quản lý CLB, docs/mockups/clb-8-quan-ly.png)
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Modal,
-  View,
-  StyleSheet,
-  TouchableOpacity,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Animated,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  TextStyle,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import { Text } from "@/components/ui/i18nText";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Image } from "expo-image";
+import { StatusBar } from "expo-status-bar";
+import { Image as ExpoImage } from "expo-image";
+import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 
-import TextInput from "@/components/ui/TextInput";
-import { Chip } from "@/components/ui/Chip";
-import Button from "@/components/ui/Button";
-
-import {
-  useCreateClubMutation,
-  useUpdateClubMutation,
-} from "@/slices/clubsApiSlice";
+import { Text } from "@/components/ui/i18nText";
+import { TextInput } from "@/components/ui/i18nTextInput";
+import AppModal, { ModalTopInset } from "@/components/ui/AppModal";
+import { useCreateClubMutation, useUpdateClubMutation } from "@/slices/clubsApiSlice";
 import { useUploadAvatarMutation } from "@/slices/uploadApiSlice";
 import { VN_PROVINCES } from "@/constants/provinces";
-
-import { StatusBar } from "expo-status-bar";
 import { normalizeUrl } from "@/utils/normalizeUri";
-// 1. IMPORT THEME
-import { useTheme } from "@react-navigation/native";
+import { KAvatar, KButton, KCard, KLabel, KSectionTitle, KSheet, RADIUS, useClubKit, useKFieldStyle } from "./kit";
 
-import AppModal, { ModalTopInset } from "@/components/ui/AppModal";
-import { sk } from "@/hooks/uiVersion";
 type ClubCreateModalProps = {
   visible: boolean;
   onClose: (changed?: boolean) => void;
@@ -45,152 +32,253 @@ type ClubCreateModalProps = {
   initial?: any;
 };
 
-// ... CONSTANTS (Giữ nguyên) ...
-const VISIBILITY_OPTIONS = ["public", "private", "hidden"] as const;
-const VISIBILITY_LABELS: Record<string, string> = {
-  public: "Công khai",
-  private: "Riêng tư",
-  hidden: "Ẩn (không hiển thị)",
-};
+/* ───────── hằng số (giữ nguyên tập giá trị) ───────── */
+type Visibility = "public" | "private" | "hidden";
+type JoinPolicy = "open" | "approval" | "invite_only";
+type MemberVis = "admins" | "members" | "public";
+
+const VISIBILITY_OPTIONS: { key: Visibility; label: string }[] = [
+  { key: "public", label: "Công khai" },
+  { key: "private", label: "Riêng tư" },
+  { key: "hidden", label: "Ẩn" },
+];
 const VISIBILITY_HINTS: Record<string, string> = {
-  public: "Ai cũng tìm thấy & xem trang CLB.",
+  public: "Ai cũng tìm thấy và xem được trang CLB.",
   private: "Người lạ chỉ thấy thông tin cơ bản.",
   hidden: "Không hiển thị khi tìm kiếm.",
 };
-const JOIN_POLICY_OPTIONS = ["open", "approval", "invite_only"] as const;
-const JOIN_POLICY_LABELS: Record<string, string> = {
-  open: "Tự do",
-  approval: "Duyệt tham gia",
-  invite_only: "Chỉ mời",
-};
+const JOIN_POLICY_OPTIONS: { key: JoinPolicy; label: string }[] = [
+  { key: "open", label: "Tự do" },
+  { key: "approval", label: "Duyệt trước" },
+  { key: "invite_only", label: "Chỉ mời" },
+];
 const JOIN_POLICY_HINTS: Record<string, string> = {
   open: "Bất kỳ ai cũng có thể vào ngay.",
-  approval: "Cần admin duyệt.",
-  invite_only: "Chỉ admin mới mời được.",
+  approval: "Người muốn vào phải gửi yêu cầu và chờ quản trị duyệt.",
+  invite_only: "Chỉ vào được khi quản trị mời.",
 };
-const MEMBER_VIS_OPTIONS = [
-  { value: "admins", label: "Chỉ quản trị" },
-  { value: "members", label: "Thành viên" },
-  { value: "public", label: "Mọi người" },
-] as const;
+const MEMBER_VIS_OPTIONS: { key: MemberVis; label: string }[] = [
+  { key: "admins", label: "Chỉ quản trị" },
+  { key: "members", label: "Thành viên" },
+  { key: "public", label: "Mọi người" },
+];
+const MEMBER_VIS_HINTS: Record<string, string> = {
+  admins: "Chỉ quản trị CLB xem được danh sách thành viên.",
+  members: "Thành viên CLB xem được danh sách.",
+  public: "Ai cũng xem được danh sách thành viên.",
+};
 
-function getAllowedJoinPolicies(visibility: string) {
-  if (visibility === "hidden") return ["invite_only"] as const;
-  if (visibility === "private") return ["approval", "invite_only"] as const;
-  return ["open", "approval", "invite_only"] as const;
+function getAllowedJoinPolicies(visibility: string): readonly JoinPolicy[] {
+  if (visibility === "hidden") return ["invite_only"];
+  if (visibility === "private") return ["approval", "invite_only"];
+  return ["open", "approval", "invite_only"];
+}
+function getAllowedMemberVis(visibility: string): readonly MemberVis[] {
+  if (visibility === "hidden") return ["admins"];
+  if (visibility === "private") return ["admins", "members"];
+  return ["admins", "members", "public"];
 }
 
-function getAllowedMemberVis(visibility: string) {
-  if (visibility === "hidden") return ["admins"] as const;
-  if (visibility === "private") return ["admins", "members"] as const;
-  return ["admins", "members", "public"] as const;
-}
-
-const pickUrl = (res: any) =>
-  res?.url || res?.secure_url || res?.data?.url || res?.path || "";
+const pickUrl = (res: any) => res?.url || res?.secure_url || res?.data?.url || res?.path || "";
 
 function extractErrorMessage(err: any) {
   if (!err) return "Lỗi không xác định";
+  return err?.data?.message || err?.message || "Đã xảy ra lỗi";
+}
+
+const buildForm = (initial: any) => ({
+  name: initial?.name || "",
+  description: initial?.description || "",
+  sportTypes: initial?.sportTypes || ["pickleball"],
+  visibility: initial?.visibility || "public",
+  joinPolicy: initial?.joinPolicy || "approval",
+  memberVisibility: initial?.memberVisibility || "admins",
+  showRolesToMembers: !!initial?.showRolesToMembers,
+  requireVerifiedPhoneToJoin: !!initial?.requireVerifiedPhoneToJoin,
+  province: initial?.province || "",
+  city: initial?.city || "",
+  shortCode: initial?.shortCode || "",
+  logoUrl: initial?.logoUrl || "",
+  coverUrl: initial?.coverUrl || "",
+});
+
+/* ───────── thành phần con (đặt ngoài hàm render để không mất focus khi gõ) ───────── */
+
+/** Ô nhập có viền nổi khi đang gõ. */
+const Field = React.memo(function Field({
+  value,
+  onChangeText,
+  placeholder,
+  multiline,
+  autoCapitalize,
+  maxLength,
+}: {
+  value: string;
+  onChangeText: (v: string) => void;
+  placeholder?: string;
+  multiline?: boolean;
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  maxLength?: number;
+}) {
+  const { K } = useClubKit();
+  const base = useKFieldStyle();
+  const [focused, setFocused] = useState(false);
+  const style: TextStyle[] = [base, focused ? { borderColor: K.accent } : {}];
+  if (multiline) style.push({ minHeight: 96, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" });
   return (
-    (err as any)?.data?.message || (err as any)?.message || "Đã xảy ra lỗi"
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      placeholderTextColor={K.muted}
+      multiline={multiline}
+      autoCapitalize={autoCapitalize}
+      maxLength={maxLength}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={style}
+    />
+  );
+});
+
+/** Thanh chọn phân đoạn như KSegmented nhưng có lựa chọn bị khoá. */
+function Segmented<T extends string>({
+  options,
+  value,
+  allowed,
+  onChange,
+}: {
+  options: { key: T; label: string }[];
+  value: T;
+  allowed: readonly T[];
+  onChange: (k: T) => void;
+}) {
+  const { K } = useClubKit();
+  return (
+    <View style={[styles.segment, { backgroundColor: K.card, borderColor: K.border }]}>
+      {options.map((o) => {
+        const on = o.key === value;
+        const off = !allowed.includes(o.key);
+        return (
+          <TouchableOpacity
+            key={o.key}
+            activeOpacity={0.85}
+            disabled={off}
+            onPress={() => onChange(o.key)}
+            style={[styles.segmentItem, { backgroundColor: on ? K.accent : "transparent", opacity: off ? 0.35 : 1 }]}
+          >
+            <Text numberOfLines={1} style={{ color: on ? K.onAccent : K.text2, fontSize: 14, fontWeight: on ? "800" : "600" }}>
+              {o.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
   );
 }
 
+const Hint = React.memo(function Hint({ children }: { children: React.ReactNode }) {
+  const { K } = useClubKit();
+  return <Text style={{ color: K.sub, fontSize: 12.5, marginTop: 8 }}>{children}</Text>;
+});
 
-export default function ClubCreateModal({
-  visible,
-  onClose,
-  onCreated,
-  initial,
-}: ClubCreateModalProps) {
-  // 2. SETUP THEME
-  const theme = useTheme();
-  const isDark = theme.dark;
-
-  const colors = useMemo(
-    () => ({
-      bg: sk("#03172d", "#F2F6FC"),
-      card: sk("#0a2943", "#FFFFFF"),
-      text: sk("#FFF", "#0B1B3A"),
-      subText: sk("#a9bfd6", "#5F6F8A"),
-      border: sk("#31536e", "rgba(16,42,92,0.12)"),
-      placeholder: sk("#91a9bf", "#97A3B8"),
-      inputBg: sk("#0a2139", "#FFFFFF"),
-      switchOff: isDark ? "#444" : "#d1d5db",
-      sheetHandle: isDark ? "#444" : "#e5e7eb",
-      divider: isDark ? "#333" : "#eee",
-      logoBorder: isDark ? "#1E1E1E" : "#fff",
-    }),
-    [isDark]
+const ToggleRow = React.memo(function ToggleRow({
+  title,
+  subtitle,
+  value,
+  onChange,
+  last,
+}: {
+  title: string;
+  subtitle?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+  last?: boolean;
+}) {
+  const { K } = useClubKit();
+  return (
+    <View style={[styles.toggleRow, { borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: K.line }]}>
+      <View style={{ flex: 1, paddingRight: 12 }}>
+        <Text style={{ color: K.text, fontSize: 15, fontWeight: "600" }}>{title}</Text>
+        {subtitle ? <Text style={{ color: K.sub, fontSize: 12.5, marginTop: 2 }}>{subtitle}</Text> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: K.accent, false: K.field }} thumbColor="#FFFFFF" />
+    </View>
   );
+});
 
+/** Nút máy ảnh tròn đặt trên ảnh. */
+const CamBadge = React.memo(function CamBadge({ busy, size = 34 }: { busy?: boolean; size?: number }) {
+  return (
+    <View style={[styles.camBadge, { width: size, height: size, borderRadius: size / 2 }]}>
+      {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="camera-outline" size={Math.round(size * 0.5)} color="#FFFFFF" />}
+    </View>
+  );
+});
+
+const ProvinceRow = React.memo(function ProvinceRow({
+  label,
+  active,
+  last,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  last?: boolean;
+  onPress: () => void;
+}) {
+  const { K } = useClubKit();
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={onPress}
+      style={[styles.provinceRow, { borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: K.line }]}
+    >
+      <Text style={{ flex: 1, color: active ? K.accent : K.text, fontSize: 15, fontWeight: active ? "800" : "500" }}>{label}</Text>
+      {active ? <Ionicons name="checkmark" size={19} color={K.accent} /> : null}
+    </TouchableOpacity>
+  );
+});
+
+/* ───────── form ───────── */
+export default function ClubCreateModal({ visible, onClose, onCreated, initial }: ClubCreateModalProps) {
+  const { C, K } = useClubKit();
+  const field = useKFieldStyle();
 
   const isEdit = !!initial?._id;
-  const [focusField, setFocusField] = useState<string | null>(null);
-  const [form, setForm] = useState<any>(() => ({
-    name: initial?.name || "",
-    description: initial?.description || "",
-    sportTypes: initial?.sportTypes || ["pickleball"],
-    visibility: initial?.visibility || "public",
-    joinPolicy: initial?.joinPolicy || "approval",
-    memberVisibility: initial?.memberVisibility || "admins",
-    showRolesToMembers: !!initial?.showRolesToMembers,
-    requireVerifiedPhoneToJoin: !!initial?.requireVerifiedPhoneToJoin,
-    province: initial?.province || "",
-    city: initial?.city || "",
-    shortCode: initial?.shortCode || "",
-    logoUrl: initial?.logoUrl || "",
-    coverUrl: initial?.coverUrl || "",
-  }));
+  const [form, setForm] = useState<any>(() => buildForm(initial));
+  const set = (key: string) => (v: any) => setForm((f: any) => ({ ...f, [key]: v }));
 
   useEffect(() => {
     if (!visible) return;
-    setForm({
-      name: initial?.name || "",
-      description: initial?.description || "",
-      sportTypes: initial?.sportTypes || ["pickleball"],
-      visibility: initial?.visibility || "public",
-      joinPolicy: initial?.joinPolicy || "approval",
-      memberVisibility: initial?.memberVisibility || "admins",
-      showRolesToMembers: !!initial?.showRolesToMembers,
-      province: initial?.province || "",
-      city: initial?.city || "",
-      shortCode: initial?.shortCode || "",
-      logoUrl: initial?.logoUrl || "",
-      coverUrl: initial?.coverUrl || "",
-    });
+    setForm(buildForm(initial));
   }, [visible, initial]);
 
   const [createClub, { isLoading: creating }] = useCreateClubMutation();
   const [updateClub, { isLoading: updating }] = useUpdateClubMutation();
   const [uploadAvatar, { isLoading: uploading }] = useUploadAvatarMutation();
+  const [uploadingField, setUploadingField] = useState<"logoUrl" | "coverUrl" | null>(null);
+  const saving = creating || updating;
 
-  const canSubmit = useMemo(
-    () => (form.name || "").trim().length >= 3,
-    [form.name]
-  );
+  const nameLen = (form.name || "").trim().length;
+  const canSubmit = nameLen >= 3;
 
-  const allowedJoinPolicies = useMemo(
-    () => getAllowedJoinPolicies(form.visibility),
-    [form.visibility]
-  );
+  const allowedJoinPolicies = useMemo(() => getAllowedJoinPolicies(form.visibility), [form.visibility]);
   useEffect(() => {
     if (!allowedJoinPolicies.includes(form.joinPolicy)) {
       setForm((f: any) => ({ ...f, joinPolicy: allowedJoinPolicies[0] }));
     }
   }, [allowedJoinPolicies, form.joinPolicy]);
 
-  const allowedMemberVis = useMemo(
-    () => getAllowedMemberVis(form.visibility),
-    [form.visibility]
-  );
+  const allowedMemberVis = useMemo(() => getAllowedMemberVis(form.visibility), [form.visibility]);
   useEffect(() => {
     if (!allowedMemberVis.includes(form.memberVisibility)) {
       setForm((f: any) => ({ ...f, memberVisibility: allowedMemberVis[0] }));
     }
   }, [allowedMemberVis, form.memberVisibility]);
 
-  const pickImage = async (field: "logoUrl" | "coverUrl") => {
+  const pickImage = async (key: "logoUrl" | "coverUrl") => {
+    if (uploading) return;
     if (Platform.OS !== "android") {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) return;
@@ -204,26 +292,27 @@ export default function ClubCreateModal({
     const asset = rs.assets[0];
     const file: any = {
       uri: asset.uri,
-      name: (asset as any).fileName || `${field}-${Date.now()}.jpg`,
+      name: (asset as any).fileName || `${key}-${Date.now()}.jpg`,
       type: asset.mimeType || "image/jpeg",
     };
     try {
+      setUploadingField(key);
       const res: any = await uploadAvatar(file).unwrap();
       const url = pickUrl(res);
       if (!url) throw new Error("Server không trả URL ảnh");
-      setForm((f: any) => ({ ...f, [field]: url }));
+      setForm((f: any) => ({ ...f, [key]: url }));
     } catch (e) {
       console.warn("Upload error", e);
+    } finally {
+      setUploadingField(null);
     }
   };
 
   const onSubmit = async () => {
-    if (!canSubmit || uploading) return;
+    if (!canSubmit || uploading || saving) return;
     const body = { ...form };
     try {
-      const res: any = isEdit
-        ? await updateClub({ id: initial._id, ...body }).unwrap()
-        : await createClub(body).unwrap();
+      const res: any = isEdit ? await updateClub({ id: initial._id, ...body }).unwrap() : await createClub(body).unwrap();
       onCreated?.(res);
       onClose?.(true);
     } catch (err) {
@@ -232,595 +321,197 @@ export default function ClubCreateModal({
   };
 
   const [showProvincePicker, setShowProvincePicker] = useState(false);
+  const pickProvince = (p: string) => {
+    setForm((f: any) => ({ ...f, province: p }));
+    setShowProvincePicker(false);
+  };
 
-  const scrollRef = useRef<Animated.ScrollView | null>(null);
-  const ensureVisible = useCallback(() => {
-    // @ts-ignore
-    scrollRef.current?.getNode?.()?.scrollToEnd?.({ animated: true });
-  }, []);
+  const submitOff = !canSubmit || saving || uploading;
 
   return (
-    <AppModal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={() => onClose?.(false)}
-    >
-<ModalTopInset>{(modalTop) => (<>
-      <StatusBar style={sk("light", "dark")} translucent backgroundColor="transparent" />
-      <View style={[styles.modalRoot, { backgroundColor: colors.bg }]}>
-        <View style={{ paddingTop: Math.max(modalTop, 12), paddingHorizontal: 16, paddingBottom: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <TouchableOpacity onPress={() => onClose?.(false)} accessibilityRole="button" accessibilityLabel="Đóng">
-            <MaterialCommunityIcons name="chevron-left" size={28} color={sk("#fff", "#0B1B3A")} />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { flex: 1 }]}>{isEdit ? "Sửa câu lạc bộ" : "Tạo câu lạc bộ"}</Text>
-        </View>
+    <AppModal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => onClose?.(false)}>
+      <ModalTopInset>
+        {(modalTop) => (
+          <View style={{ flex: 1, backgroundColor: K.bg }}>
+            <StatusBar style={C.statusBar} translucent backgroundColor="transparent" />
 
-        {/* === BODY CONTENT === */}
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
-          <Animated.ScrollView
-            ref={scrollRef as any}
-            contentContainerStyle={{
-              paddingTop: 12,
-              paddingHorizontal: 16,
-              paddingBottom: 40,
-            }}
-            keyboardDismissMode="on-drag"
-            showsVerticalScrollIndicator={false}
-          >
-            {/* NAME */}
-            <TextInput
-              placeholder="Tên CLB *"
-              value={form.name}
-              onChangeText={(v: string) =>
-                setForm((f: any) => ({ ...f, name: v }))
-              }
-              onFocus={() => setFocusField("name")}
-              onBlur={() => setFocusField(null)}
-              // Dynamic Theme
-              placeholderTextColor={colors.placeholder}
-              style={{ color: colors.text }}
-              containerStyle={[
-                styles.inputContainer,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                },
-                focusField === "name" && styles.inputFocus,
-                { marginBottom: 12 },
-              ]}
-            />
-
-            {/* DESCRIPTION */}
-            <TextInput
-              placeholder="Mô tả"
-              value={form.description}
-              onChangeText={(v: string) =>
-                setForm((f: any) => ({ ...f, description: v }))
-              }
-              multiline
-              numberOfLines={4}
-              onFocus={() => setFocusField("description")}
-              onBlur={() => setFocusField(null)}
-              // Dynamic Theme
-              placeholderTextColor={colors.placeholder}
-              style={{ color: colors.text }}
-              containerStyle={[
-                styles.inputContainer,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                },
-                focusField === "description" && styles.inputFocus,
-                { marginBottom: 12 },
-              ]}
-            />
-
-            {/* Configs */}
-            <FieldLabel
-              title="Hiển thị"
-              subtitle={VISIBILITY_HINTS[form.visibility]}
-              colors={colors}
-            />
-            <View style={styles.rowWrap}>
-              {VISIBILITY_OPTIONS.map((v) => (
-                <Chip
-                  key={v}
-                  label={VISIBILITY_LABELS[v]}
-                  selected={form.visibility === v}
-                  onPress={() => setForm((f: any) => ({ ...f, visibility: v }))}
-                  style={styles.chip}
-                  // Chip usually handles theme internally if implemented correctly,
-                  // or you can pass style overrides here.
-                />
-              ))}
-            </View>
-
-            <FieldLabel
-              title="Chính sách gia nhập"
-              subtitle={JOIN_POLICY_HINTS[form.joinPolicy]}
-              colors={colors}
-            />
-            <View style={styles.rowWrap}>
-              {JOIN_POLICY_OPTIONS.map((jp) => (
-                <Chip
-                  key={jp}
-                  label={JOIN_POLICY_LABELS[jp]}
-                  disabled={!allowedJoinPolicies.includes(jp as any)}
-                  selected={form.joinPolicy === jp}
-                  onPress={() =>
-                    allowedJoinPolicies.includes(jp as any) &&
-                    setForm((f: any) => ({ ...f, joinPolicy: jp }))
-                  }
-                  style={styles.chip}
-                />
-              ))}
-            </View>
-
-            <FieldLabel title="Ai được xem thành viên" colors={colors} />
-            <View style={styles.rowWrap}>
-              {MEMBER_VIS_OPTIONS.map((opt) => (
-                <Chip
-                  key={opt.value}
-                  label={opt.label}
-                  disabled={!allowedMemberVis.includes(opt.value as any)}
-                  selected={form.memberVisibility === opt.value}
-                  onPress={() =>
-                    allowedMemberVis.includes(opt.value as any) &&
-                    setForm((f: any) => ({ ...f, memberVisibility: opt.value }))
-                  }
-                  style={styles.chip}
-                />
-              ))}
-            </View>
-
-            <View style={[styles.rowBetween, { marginBottom: 14 }]}>
-              <Text style={[styles.fieldTitle, { color: colors.text }]}>
-                Hiện nhãn Admin/Owner
+            {/* Thanh trên cùng */}
+            <View style={[styles.header, { paddingTop: Math.max(modalTop, 12) }]}>
+              <TouchableOpacity
+                onPress={() => onClose?.(false)}
+                hitSlop={12}
+                style={styles.headerSide}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
+                <Ionicons name="close" size={26} color={K.text} />
+              </TouchableOpacity>
+              <Text style={{ flex: 1, textAlign: "center", color: K.text, fontSize: 19, fontWeight: "800" }}>
+                {isEdit ? "Sửa CLB" : "Tạo CLB"}
               </Text>
               <TouchableOpacity
-                onPress={() =>
-                  setForm((f: any) => ({
-                    ...f,
-                    showRolesToMembers: !f.showRolesToMembers,
-                  }))
-                }
-                style={[
-                  styles.switchBtn,
-                  { backgroundColor: colors.switchOff }, // Dynamic off color
-                  form.showRolesToMembers && styles.switchOn,
-                ]}
+                onPress={onSubmit}
+                disabled={submitOff}
+                hitSlop={12}
+                style={[styles.headerSide, { alignItems: "flex-end" }]}
+                accessibilityRole="button"
+                accessibilityLabel={isEdit ? "Lưu" : "Tạo"}
               >
-                <View
-                  style={[
-                    styles.switchDot,
-                    form.showRolesToMembers && styles.switchDotOn,
-                  ]}
-                />
+                {saving ? (
+                  <ActivityIndicator size="small" color={K.accent} />
+                ) : (
+                  <Text style={{ color: K.accent, fontSize: 16, fontWeight: "800", opacity: submitOff ? 0.4 : 1 }}>{isEdit ? "Lưu" : "Tạo"}</Text>
+                )}
               </TouchableOpacity>
             </View>
 
-            <View style={[styles.rowBetween, { marginBottom: 14 }]}>
-              <Text style={[styles.fieldTitle, { color: colors.text, flex: 1, marginRight: 10 }]}>
-                Chỉ nhận thành viên đã kích hoạt SĐT (Zalo)
-              </Text>
-              <TouchableOpacity
-                onPress={() =>
-                  setForm((f: any) => ({
-                    ...f,
-                    requireVerifiedPhoneToJoin: !f.requireVerifiedPhoneToJoin,
-                  }))
-                }
-                style={[
-                  styles.switchBtn,
-                  { backgroundColor: colors.switchOff },
-                  form.requireVerifiedPhoneToJoin && styles.switchOn,
-                ]}
+            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                automaticallyAdjustKeyboardInsets
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 48 }}
               >
-                <View
-                  style={[
-                    styles.switchDot,
-                    form.requireVerifiedPhoneToJoin && styles.switchDotOn,
-                  ]}
-                />
-              </TouchableOpacity>
-            </View>
-
-            {/* Address */}
-            <FieldLabel title="Địa chỉ" colors={colors} />
-            <TouchableOpacity
-              onPress={() => setShowProvincePicker(true)}
-              activeOpacity={0.8}
-              style={{ marginBottom: 10 }}
-            >
-              <View
-                style={[
-                  styles.selectInput,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={
-                    form.province
-                      ? [styles.selectValue, { color: colors.text }]
-                      : [
-                          styles.selectPlaceholder,
-                          { color: colors.placeholder },
-                        ]
-                  }
-                >
-                  {form.province || "Tỉnh/Thành"}
-                </Text>
-                <MaterialCommunityIcons
-                  name="chevron-down"
-                  size={20}
-                  color={colors.placeholder}
-                />
-              </View>
-            </TouchableOpacity>
-
-            <TextInput
-              placeholder="Quận/Huyện"
-              value={form.city}
-              onChangeText={(v: string) =>
-                setForm((f: any) => ({ ...f, city: v }))
-              }
-              onFocus={() => {
-                setFocusField("city");
-                ensureVisible();
-              }}
-              onBlur={() => setFocusField(null)}
-              // Dynamic Theme
-              placeholderTextColor={colors.placeholder}
-              style={{ color: colors.text }}
-              containerStyle={[
-                styles.inputContainer,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                },
-                focusField === "city" && styles.inputFocus,
-                { marginBottom: 12 },
-              ]}
-            />
-
-            <TextInput
-              placeholder="Mã ngắn (VD: PBC)"
-              value={form.shortCode}
-              onChangeText={(v: string) =>
-                setForm((f: any) => ({ ...f, shortCode: v }))
-              }
-              onFocus={() => {
-                setFocusField("shortCode");
-                ensureVisible();
-              }}
-              onBlur={() => setFocusField(null)}
-              autoCapitalize="characters"
-              // Dynamic Theme
-              placeholderTextColor={colors.placeholder}
-              style={{ color: colors.text }}
-              containerStyle={[
-                styles.inputContainer,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                },
-                focusField === "shortCode" && styles.inputFocus,
-              ]}
-            />
-
-            <Text style={[styles.fieldTitle, { color: colors.text, marginTop: 18 }]}>Ảnh câu lạc bộ</Text>
-            <View style={{ flexDirection: "row", gap: 12, marginTop: 8 }}>
-              {(["logoUrl", "coverUrl"] as const).map((field) => (
-                <TouchableOpacity key={field} onPress={() => pickImage(field)} disabled={uploading} style={{ flex: 1, height: 110, borderWidth: 1, borderColor: colors.border, borderStyle: "dashed", borderRadius: 14, alignItems: "center", justifyContent: "center", overflow: "hidden", backgroundColor: colors.card }}>
-                  {form[field] ? <Image source={{ uri: normalizeUrl(form[field]) }} style={StyleSheet.absoluteFill} contentFit="cover" /> : <MaterialCommunityIcons name="image-plus" size={28} color={sk("#a9bfd6", "#5F6F8A")} />}
-                  {!form[field] && <Text style={{ color: colors.text, marginTop: 8 }}>{field === "logoUrl" ? "Chọn ảnh đại diện" : "Chọn ảnh bìa"}</Text>}
-                </TouchableOpacity>
-              ))}
-            </View>
-            {uploading && <Text style={{ color: colors.subText, marginTop: 8 }}>Đang tải ảnh...</Text>}
-
-            <Button
-              title={isEdit ? "Lưu" : "Tạo CLB"}
-              label={isEdit ? "Lưu" : "Tạo CLB"}
-              onPress={onSubmit}
-              disabled={!canSubmit || creating || updating || uploading}
-              style={{ marginTop: 18, marginBottom: 24 }}
-            />
-          </Animated.ScrollView>
-        </KeyboardAvoidingView>
-
-        {/* Modal Province */}
-        <Modal
-          visible={showProvincePicker}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setShowProvincePicker(false)}
-        >
-          <View style={styles.sheetRoot}>
-            <TouchableOpacity
-              style={styles.sheetBackdrop}
-              onPress={() => setShowProvincePicker(false)}
-            />
-            <View
-              style={[
-                styles.sheetCard,
-                { backgroundColor: colors.card }, // Dynamic sheet bg
-              ]}
-            >
-              <View
-                style={[
-                  styles.sheetHandle,
-                  { backgroundColor: colors.sheetHandle },
-                ]}
-              />
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                Chọn Tỉnh/Thành
-              </Text>
-              <Animated.ScrollView
-                contentContainerStyle={{ paddingBottom: 12 }}
-              >
+                {/* Ảnh bìa + logo */}
                 <TouchableOpacity
-                  style={[
-                    styles.sheetItem,
-                    { borderBottomColor: colors.divider },
-                  ]}
-                  onPress={() => {
-                    setForm((f: any) => ({ ...f, province: "" }));
-                    setShowProvincePicker(false);
-                  }}
+                  activeOpacity={0.85}
+                  onPress={() => pickImage("coverUrl")}
+                  disabled={uploading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Chọn ảnh bìa"
+                  style={[styles.cover, { backgroundColor: K.cardAlt, borderColor: K.border }]}
                 >
-                  <Text style={[styles.sheetItemText, { color: colors.text }]}>
-                    — Chọn —
-                  </Text>
+                  {form.coverUrl ? (
+                    <ExpoImage source={{ uri: normalizeUrl(form.coverUrl) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+                  ) : (
+                    <View style={styles.coverEmpty}>
+                      <Ionicons name="image-outline" size={30} color={K.muted} />
+                      <Text style={{ color: K.sub, fontSize: 13.5, marginTop: 6 }}>Chọn ảnh bìa</Text>
+                    </View>
+                  )}
+                  <View style={styles.coverCam}>
+                    <CamBadge busy={uploadingField === "coverUrl"} />
+                  </View>
                 </TouchableOpacity>
-                {VN_PROVINCES.map((p) => (
-                  <TouchableOpacity
-                    key={p}
-                    style={[
-                      styles.sheetItem,
-                      { borderBottomColor: colors.divider },
-                      form.province === p && {
-                        backgroundColor: isDark ? "#333" : sk("#eef2ff", "rgba(20,102,242,0.08)"), // Highlight item
-                      },
-                    ]}
-                    onPress={() => {
-                      setForm((f: any) => ({ ...f, province: p }));
-                      setShowProvincePicker(false);
-                      ensureVisible();
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.sheetItemText,
-                        { color: colors.text },
-                        form.province === p && styles.sheetItemTextActive,
-                      ]}
-                    >
-                      {p}
-                    </Text>
-                    {form.province === p && (
-                      <MaterialCommunityIcons
-                        name="check"
-                        size={18}
-                        color={sk("#667eea", "#1466F2")}
-                      />
-                    )}
-                  </TouchableOpacity>
-                ))}
-              </Animated.ScrollView>
-            </View>
-          </View>
-        </Modal>
-      </View>
-    </>)}</ModalTopInset>
-</AppModal>
-  );
-}
 
-// Updated FieldLabel to accept colors
-function FieldLabel({
-  title,
-  subtitle,
-  colors,
-}: {
-  title: string;
-  subtitle?: string;
-  colors: any;
-}) {
-  return (
-    <View style={{ marginBottom: subtitle ? 6 : 10 }}>
-      <Text style={[styles.fieldTitle, { color: colors.text }]}>{title}</Text>
-      {subtitle ? (
-        <Text style={[styles.fieldHint, { color: colors.subText }]}>
-          {subtitle}
-        </Text>
-      ) : null}
-    </View>
+                <View style={styles.logoRow}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => pickImage("logoUrl")}
+                    disabled={uploading}
+                    accessibilityRole="button"
+                    accessibilityLabel="Chọn ảnh đại diện"
+                  >
+                    <KAvatar uri={form.logoUrl} name={form.name || "C"} size={88} ring={K.accent} />
+                    <View style={styles.logoCam}>
+                      <CamBadge busy={uploadingField === "logoUrl"} size={30} />
+                    </View>
+                  </TouchableOpacity>
+                  <Text style={{ flex: 1, marginLeft: 14, marginBottom: 6, color: K.sub, fontSize: 12.5 }}>
+                    {uploading ? "Đang tải ảnh..." : "Chạm vào ảnh bìa hoặc ảnh đại diện để đổi ảnh."}
+                  </Text>
+                </View>
+
+                {/* Thông tin */}
+                <KSectionTitle title="Thông tin" style={{ marginTop: 22 }} />
+                <KCard pad={16} style={{ paddingTop: 4 }}>
+                  <KLabel>Tên CLB *</KLabel>
+                  <Field value={form.name} onChangeText={set("name")} placeholder="Tên CLB" />
+                  {nameLen > 0 && !canSubmit ? <Text style={{ color: K.red, fontSize: 12.5, marginTop: 6 }}>Tên CLB cần ít nhất 3 ký tự.</Text> : null}
+
+                  <KLabel>Giới thiệu</KLabel>
+                  <Field value={form.description} onChangeText={set("description")} placeholder="Mô tả" multiline />
+
+                  <KLabel>Tỉnh/Thành</KLabel>
+                  <TouchableOpacity activeOpacity={0.8} onPress={() => setShowProvincePicker(true)} style={[styles.select, { minHeight: field.minHeight, borderRadius: field.borderRadius, backgroundColor: field.backgroundColor, borderWidth: field.borderWidth, borderColor: field.borderColor, paddingHorizontal: field.paddingHorizontal }]}>
+                    <Text numberOfLines={1} style={{ flex: 1, color: form.province ? K.text : K.muted, fontSize: 15, fontWeight: form.province ? "600" : "400" }}>
+                      {form.province || "Tỉnh/Thành"}
+                    </Text>
+                    <Ionicons name="chevron-down" size={18} color={K.sub} />
+                  </TouchableOpacity>
+
+                  <KLabel>Quận/Huyện</KLabel>
+                  <Field value={form.city} onChangeText={set("city")} placeholder="Quận/Huyện" />
+
+                  <KLabel>Mã ngắn</KLabel>
+                  <Field value={form.shortCode} onChangeText={set("shortCode")} placeholder="Mã ngắn (VD: PBC)" autoCapitalize="characters" maxLength={12} />
+                </KCard>
+
+                {/* Hiển thị */}
+                <KSectionTitle title="Hiển thị" style={{ marginTop: 22 }} />
+                <Segmented options={VISIBILITY_OPTIONS} value={form.visibility} allowed={["public", "private", "hidden"]} onChange={set("visibility")} />
+                <Hint>{VISIBILITY_HINTS[form.visibility]}</Hint>
+
+                {/* Chế độ tham gia */}
+                <KSectionTitle title="Chế độ tham gia" style={{ marginTop: 22 }} />
+                <Segmented options={JOIN_POLICY_OPTIONS} value={form.joinPolicy} allowed={allowedJoinPolicies} onChange={set("joinPolicy")} />
+                <Hint>{JOIN_POLICY_HINTS[form.joinPolicy]}</Hint>
+
+                {/* Thành viên */}
+                <KSectionTitle title="Ai được xem thành viên" style={{ marginTop: 22 }} />
+                <Segmented options={MEMBER_VIS_OPTIONS} value={form.memberVisibility} allowed={allowedMemberVis} onChange={set("memberVisibility")} />
+                <Hint>{MEMBER_VIS_HINTS[form.memberVisibility]}</Hint>
+
+                <KCard pad={0} style={{ paddingHorizontal: 16, marginTop: 14 }}>
+                  <ToggleRow
+                    title="Hiện nhãn Chủ CLB / Quản trị"
+                    subtitle="Thành viên thấy ai là chủ CLB, ai là quản trị"
+                    value={!!form.showRolesToMembers}
+                    onChange={set("showRolesToMembers")}
+                  />
+                  <ToggleRow
+                    title="Chỉ nhận thành viên đã kích hoạt SĐT (Zalo)"
+                    value={!!form.requireVerifiedPhoneToJoin}
+                    onChange={set("requireVerifiedPhoneToJoin")}
+                    last
+                  />
+                </KCard>
+
+                <KButton
+                  title={isEdit ? "Lưu thay đổi" : "Tạo CLB"}
+                  variant={isEdit ? "primary" : "volt"}
+                  size="lg"
+                  loading={saving}
+                  disabled={submitOff}
+                  onPress={onSubmit}
+                  style={{ marginTop: 26 }}
+                />
+              </ScrollView>
+            </KeyboardAvoidingView>
+
+            {/* Chọn Tỉnh/Thành */}
+            <KSheet visible={showProvincePicker} onClose={() => setShowProvincePicker(false)} title="Chọn Tỉnh/Thành" maxHeight="72%">
+              <ProvinceRow label="— Chọn —" active={!form.province} onPress={() => pickProvince("")} />
+              {VN_PROVINCES.map((p, i) => (
+                <ProvinceRow key={p} label={p} active={form.province === p} last={i === VN_PROVINCES.length - 1} onPress={() => pickProvince(p)} />
+              ))}
+            </KSheet>
+          </View>
+        )}
+      </ModalTopInset>
+    </AppModal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalRoot: { flex: 1 },
-
-  headerContainer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingBottom: 10 },
+  headerSide: { width: 56, minHeight: 32, justifyContent: "center" },
+  cover: {
+    height: 150,
+    borderRadius: RADIUS.card,
+    borderWidth: StyleSheet.hairlineWidth * 2,
     overflow: "hidden",
-    zIndex: 10,
-    backgroundColor: "#667eea",
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 6,
   },
-
-  navBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    zIndex: 20,
-  },
-
-  headerTitle: {
-    color: sk("#fff", "#0B1B3A"),
-    fontSize: 18,
-    fontWeight: "700",
-    textShadowColor: sk("rgba(0,0,0,0.3)", "transparent"),
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-
-  iconBtn: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: "rgba(0,0,0,0.2)",
-  },
-
-  coverImg: { width: "100%", height: "100%" },
-  coverPlaceholder: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
-  },
-  coverHelp: { color: "#fff", marginTop: 8, fontWeight: "500" },
-  uploadMask: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 15,
-  },
-
-  logoWrap: {
-    position: "absolute",
-    left: 20,
-    bottom: 20,
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 3,
-    backgroundColor: "#e0e7ff",
-    zIndex: 25,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  logoImg: { width: "100%", height: "100%" },
-  logoPlaceholder: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#667eea",
-  },
-
-  fieldTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    marginBottom: 6,
-  },
-  fieldHint: { fontSize: 12 },
-  rowWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
-  chip: { marginRight: 6, marginBottom: 6 },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  switchBtn: {
-    width: 46,
-    height: 26,
-    borderRadius: 13,
-    padding: 3,
-    alignItems: "flex-start",
-  },
-  switchOn: { backgroundColor: sk("#667eea", "#1466F2") },
-  switchDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "#fff",
-  },
-  switchDotOn: { alignSelf: "flex-end" },
-  selectInput: {
-    height: 48,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    shadowColor: sk("#000", "#1B3A7A"),
-    shadowOpacity: sk(0.1, 0.06),
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  selectPlaceholder: {},
-  selectValue: { fontWeight: "600" },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  sheetBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "#0008" },
-  sheetCard: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    maxHeight: "70%",
-    paddingBottom: 8,
-  },
-  sheetHandle: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 8,
-    marginBottom: 6,
-  },
-  sheetTitle: {
-    textAlign: "center",
-    fontWeight: "700",
-    fontSize: 16,
-    paddingVertical: 8,
-  },
-  sheetItem: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sheetItemText: { fontSize: 14 },
-  sheetItemTextActive: { color: sk("#4f46e5", "#1466F2"), fontWeight: "700" },
-  inputContainer: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    minHeight: 48,
-    justifyContent: "center",
-    shadowColor: sk("#000", "#1B3A7A"),
-    shadowOpacity: sk(0.1, 0.06),
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
-  },
-  inputFocus: {
-    borderColor: sk("#667eea", "#1466F2"),
-    shadowOpacity: 0.16,
-    shadowRadius: 14,
-    elevation: 4,
-  },
+  coverEmpty: { flex: 1, alignItems: "center", justifyContent: "center" },
+  coverCam: { position: "absolute", right: 10, top: 10 },
+  logoRow: { flexDirection: "row", alignItems: "flex-end", marginTop: -40, paddingLeft: 14 },
+  logoCam: { position: "absolute", right: -2, bottom: -2 },
+  // Nút máy ảnh nằm đè lên ảnh nên luôn nền tối + icon trắng (như nút nổi "glass" của kit)
+  camBadge: { backgroundColor: "rgba(4,14,32,0.62)", alignItems: "center", justifyContent: "center" },
+  segment: { flexDirection: "row", padding: 4, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth * 2 },
+  segmentItem: { flex: 1, height: 38, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  toggleRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12 },
+  select: { flexDirection: "row", alignItems: "center" },
+  provinceRow: { flexDirection: "row", alignItems: "center", paddingVertical: 13 },
 });

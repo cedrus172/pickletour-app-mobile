@@ -123,6 +123,16 @@ export const venueOwnerApiSlice = apiSlice.injectEndpoints({
       query: ({ venueId, saleId }) => ({ url: `/api/venues/${venueId}/sales/${saleId}`, method: "DELETE" }),
       invalidatesTags: (r, e, a) => [{ type: "Venue", id: `SALES-${a.venueId}` }, { type: "Venue", id: `PROD-${a.venueId}` }],
     }),
+    // Tìm khách cho quầy: tài khoản PickleTour + câu lạc bộ (gợi ý khi gõ)
+    searchPosCustomers: builder.query({
+      query: ({ venueId, q }) => ({ url: `/api/venues/${venueId}/pos/customers`, params: { q } }),
+      keepUnusedDataFor: 30,
+    }),
+    // Chủ sân xác nhận đã nhận tiền của bill gửi CLB
+    markClubBillPaid: builder.mutation({
+      query: ({ venueId, saleId }) => ({ url: `/api/venues/${venueId}/sales/${saleId}/club-paid`, method: "POST" }),
+      invalidatesTags: (r, e, a) => [{ type: "Venue", id: `SALES-${a.venueId}` }],
+    }),
     // Gói giờ / thẻ tháng (chủ sân)
     listPackagesOwner: builder.query({
       query: (venueId) => ({ url: `/api/venues/${venueId}/packages?all=1` }),
@@ -184,6 +194,8 @@ export const {
   useCreateSaleMutation,
   useUpdateSaleMutation,
   useDeleteSaleMutation,
+  useSearchPosCustomersQuery,
+  useMarkClubBillPaidMutation,
   useListPackagesOwnerQuery,
   useCreatePackageMutation,
   useUpdatePackageMutation,

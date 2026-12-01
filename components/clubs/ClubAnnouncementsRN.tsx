@@ -1,56 +1,89 @@
-// components/clubs/ClubAnnouncementsRN.tsx
-import React, { useMemo, useState } from "react";
-import {
-  View,
-  TouchableOpacity,
-  Alert,
-  StyleSheet,
-} from "react-native";
+// components/clubs/ClubAnnouncementsRN.tsx — tab "Bảng tin" (mẫu docs/mockups/clb-2-chi-tiet.png, clb-7-…)
+import React, { useCallback, useMemo, useState } from "react";
+import { Alert, Switch, TouchableOpacity, View } from "react-native";
+import dayjs from "dayjs";
+import { Ionicons } from "@expo/vector-icons";
 import { TextInput } from "@/components/ui/i18nTextInput";
 import { Text } from "@/components/ui/i18nText";
-import dayjs from "dayjs";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Section, EmptyState } from "./ui"; // giữ nguyên Section/EmptyState
-import { LinearGradient } from "expo-linear-gradient";
 import {
   useListAnnouncementsQuery,
   useCreateAnnouncementMutation,
   useUpdateAnnouncementMutation,
   useDeleteAnnouncementMutation,
 } from "@/slices/clubsApiSlice";
-import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
-import { sk } from "@/hooks/uiVersion";
+import {
+  KButton,
+  KCard,
+  KEmpty,
+  KLabel,
+  KRow,
+  KSectionTitle,
+  KSheet,
+  useClubKit,
+  useKFieldStyle,
+} from "./kit";
 
 const getApiErrMsg = (e: any) =>
   e?.data?.message ||
   e?.error ||
   (typeof e?.data === "string" ? e.data : "Có lỗi xảy ra.");
 
-/** Card nền sáng + gradient tím nhạt */
-function GradLightCard({
-  children,
-  style,
-  pad = 12,
+/** Chờ bảng trượt đóng hẳn rồi mới mở bảng/hộp thoại kế tiếp (iOS không mở chồng được). */
+const afterSheet = (fn: () => void) => setTimeout(fn, 320);
+
+const AnnouncementCard = React.memo(function AnnouncementCard({
+  item,
+  canManage,
+  onMenu,
 }: {
-  children: React.ReactNode;
-  style?: any;
-  pad?: number;
+  item: any;
+  canManage: boolean;
+  onMenu: (item: any) => void;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
+  const [open, setOpen] = useState(false);
+  const content = String(item.content || "");
+  const long = content.length > 180 || content.split("\n").length > 4;
+  const author = item.author?.fullName || item.author?.nickname || "Ban quản trị";
+
   return (
-    <View style={[styles.card, style]}>
-      <LinearGradient
-        colors={sk<[string, string]>(["rgba(8,188,215,0.08)", "rgba(7,141,180,0.08)"], ["rgba(47,139,255,0.04)", "rgba(20,102,242,0.04)"])}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-      <View style={{ padding: pad }}>{children}</View>
-    </View>
+    <KCard style={{ marginBottom: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        {item.pinned ? (
+          <Ionicons name="pin" size={18} color={K.accent} style={{ marginRight: 8, marginTop: 2 }} />
+        ) : null}
+        <Text style={{ flex: 1, color: K.text, fontSize: 16.5, fontWeight: "800", lineHeight: 22 }}>
+          {item.title || "Thông báo"}
+        </Text>
+        {canManage ? (
+          <TouchableOpacity onPress={() => onMenu(item)} hitSlop={12} style={{ marginLeft: 8 }}>
+            <Ionicons name="ellipsis-vertical" size={18} color={K.sub} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {content ? (
+        <TouchableOpacity activeOpacity={long ? 0.7 : 1} disabled={!long} onPress={() => setOpen((v) => !v)}>
+          <Text
+            numberOfLines={open ? undefined : 4}
+            style={{ color: K.text2, fontSize: 14.5, lineHeight: 21, marginTop: 6 }}
+          >
+            {content}
+          </Text>
+          {long ? (
+            <Text style={{ color: K.accent, fontSize: 13.5, fontWeight: "700", marginTop: 4 }}>
+              {open ? "Thu gọn" : "Xem thêm"}
+            </Text>
+          ) : null}
+        </TouchableOpacity>
+      ) : null}
+
+      <Text style={{ color: K.sub, fontSize: 12.5, marginTop: 10 }}>
+        {author + " · " + dayjs(item.createdAt).format("HH:mm, DD/MM/YYYY")}
+      </Text>
+    </KCard>
   );
-}
+});
 
 export default function ClubAnnouncementsRN({
   club,
@@ -59,8 +92,8 @@ export default function ClubAnnouncementsRN({
   club: any;
   canManage: boolean;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
+  const fieldStyle = useKFieldStyle();
   const clubId = club?._id;
   const { data, isFetching, refetch } = useListAnnouncementsQuery(
     { id: clubId },
@@ -70,10 +103,12 @@ export default function ClubAnnouncementsRN({
   const [updateA, { isLoading: updating }] = useUpdateAnnouncementMutation();
   const [deleteA] = useDeleteAnnouncementMutation();
 
+  const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [pinned, setPinned] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [menuItem, setMenuItem] = useState<any>(null);
 
   const items = useMemo(
     () =>
@@ -93,10 +128,21 @@ export default function ClubAnnouncementsRN({
     setPinned(false);
     setEditId(null);
   };
+  const closeForm = () => {
+    setFormOpen(false);
+    resetForm();
+  };
+  const openCreate = () => {
+    resetForm();
+    setFormOpen(true);
+  };
 
   const submit = async () => {
     const t = (title || content.split("\n")[0]).trim();
-    if (!t) return;
+    if (!t) {
+      Alert.alert("Thiếu nội dung", "Nhập tiêu đề hoặc nội dung thông báo.");
+      return;
+    }
     try {
       if (editId) {
         await updateA({
@@ -114,7 +160,7 @@ export default function ClubAnnouncementsRN({
           pinned,
         }).unwrap();
       }
-      resetForm();
+      closeForm();
       refetch();
     } catch (e) {
       Alert.alert("Lỗi", getApiErrMsg(e));
@@ -126,6 +172,7 @@ export default function ClubAnnouncementsRN({
     setTitle(p.title || "");
     setContent(p.content || "");
     setPinned(!!p.pinned);
+    setFormOpen(true);
   };
 
   const togglePin = async (p: any) => {
@@ -155,232 +202,96 @@ export default function ClubAnnouncementsRN({
     ]);
   };
 
+  const onMenu = useCallback((p: any) => setMenuItem(p), []);
+  const pickMenu = (fn: (p: any) => void) => {
+    const p = menuItem;
+    setMenuItem(null);
+    if (p) afterSheet(() => fn(p));
+  };
+
   return (
-    <Section title="Bảng tin" subtitle={isFetching ? "Đang tải…" : undefined}>
-      {canManage && (
-        <GradLightCard>
-          <Text style={styles.label}>Tiêu đề</Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="VD: Thông báo tuần này…"
-            placeholderTextColor={C.muted}
-            style={styles.input}
-          />
-          <Text style={[styles.label, { marginTop: 10 }]}>Nội dung</Text>
-          <TextInput
-            value={content}
-            onChangeText={setContent}
-            multiline
-            placeholder="Chi tiết…"
-            placeholderTextColor={C.muted}
-            style={[styles.input, { minHeight: 88, textAlignVertical: "top" }]}
-          />
+    <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+      <KSectionTitle title="Bảng tin" />
 
-          {/* Ghim toggle */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setPinned((v) => !v)}
-            style={styles.checkRow}
-          >
-            <MaterialCommunityIcons
-              name={pinned ? "checkbox-marked" : "checkbox-blank-outline"}
-              size={20}
-              color={pinned ? sk("#08bcd7", "#1466F2") : C.muted}
-            />
-            <Text style={styles.checkLabel}>Ghim lên đầu</Text>
-          </TouchableOpacity>
-
-          <View style={{ marginTop: 12, flexDirection: "row", gap: 8 }}>
-            <View style={styles.btnPrimary}>
-              <LinearGradient
-                colors={sk<[string, string]>(["#08bcd7", "#078db4"], ["#2F8BFF", "#1466F2"])}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-              />
-              <Text onPress={submit} style={styles.btnPrimaryText}>
-                {creating || updating
-                  ? "Đang lưu…"
-                  : editId
-                    ? "Lưu thay đổi"
-                    : "Đăng thông báo"}
-              </Text>
-            </View>
-            {editId && (
-              <TouchableOpacity style={styles.btnLight} onPress={resetForm}>
-                <Text style={styles.btnLightText}>Huỷ</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        </GradLightCard>
-      )}
+      {canManage ? (
+        <KButton
+          title="Đăng thông báo"
+          icon="megaphone-outline"
+          variant="outline"
+          onPress={openCreate}
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
 
       {items.map((p: any) => (
-        <GradLightCard key={p._id} style={{ marginTop: 10 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {p.pinned && (
-              <View style={styles.pinBadge}>
-                <MaterialCommunityIcons name="pin" size={12} color={C.redText} />
-                <Text style={styles.pinBadgeText}>Ghim</Text>
-              </View>
-            )}
-            <Text style={[styles.itemTitle, { flex: 1 }]}>
-              {p.title || "Thông báo"}
-            </Text>
-          </View>
-          {!!p.content && <Text style={styles.itemBody}>{p.content}</Text>}
-          <Text style={styles.itemTime}>
-            {(p.author?.fullName || p.author?.nickname || "Ban quản trị") +
-              " • " +
-              dayjs(p.createdAt).format("HH:mm, DD/MM/YYYY")}
-          </Text>
-
-          {canManage && (
-            <View style={styles.adminRow}>
-              <TouchableOpacity
-                style={styles.iconBtn}
-                onPress={() => togglePin(p)}
-              >
-                <MaterialCommunityIcons
-                  name={p.pinned ? "pin-off" : "pin"}
-                  size={16}
-                  color={C.text2}
-                />
-                <Text style={styles.iconBtnText}>
-                  {p.pinned ? "Bỏ ghim" : "Ghim"}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.iconBtn}
-                onPress={() => startEdit(p)}
-              >
-                <MaterialCommunityIcons
-                  name="pencil"
-                  size={16}
-                  color={C.text2}
-                />
-                <Text style={styles.iconBtnText}>Sửa</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.iconBtn, styles.iconBtnDanger]}
-                onPress={() => remove(p)}
-              >
-                <MaterialCommunityIcons
-                  name="trash-can-outline"
-                  size={16}
-                  color={C.redText}
-                />
-                <Text style={[styles.iconBtnText, { color: C.redText }]}>
-                  Xoá
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </GradLightCard>
+        <AnnouncementCard key={p._id} item={p} canManage={canManage} onMenu={onMenu} />
       ))}
 
-      {!items.length && !isFetching && (
-        <EmptyState label="Chưa có thông báo nào" icon="bell-off-outline" />
-      )}
-    </Section>
+      {!items.length && !isFetching ? (
+        <KEmpty
+          icon="notifications-off-outline"
+          title="Chưa có thông báo nào"
+          subtitle={canManage ? "Đăng thông báo đầu tiên cho CLB" : undefined}
+        />
+      ) : null}
+      {!items.length && isFetching ? (
+        <Text style={{ color: K.sub, textAlign: "center", paddingVertical: 20 }}>Đang tải…</Text>
+      ) : null}
+
+      {/* Menu quản trị cho một thông báo */}
+      <KSheet visible={!!menuItem} onClose={() => setMenuItem(null)} title="Thông báo">
+        <KRow
+          icon={menuItem?.pinned ? "pin-outline" : "pin"}
+          title={menuItem?.pinned ? "Bỏ ghim" : "Ghim lên đầu"}
+          onPress={() => pickMenu(togglePin)}
+        />
+        <KRow icon="create-outline" title="Sửa thông báo" onPress={() => pickMenu(startEdit)} />
+        <KRow icon="trash-outline" title="Xoá thông báo" tone="red" last onPress={() => pickMenu(remove)} />
+      </KSheet>
+
+      {/* Form đăng / sửa thông báo */}
+      <KSheet
+        visible={formOpen}
+        onClose={closeForm}
+        title={editId ? "Sửa thông báo" : "Đăng thông báo"}
+        footer={
+          <KButton
+            title={editId ? "Lưu thay đổi" : "Đăng thông báo"}
+            size="lg"
+            loading={creating || updating}
+            onPress={submit}
+          />
+        }
+      >
+        <KLabel>Tiêu đề</KLabel>
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="VD: Lịch tập tuần này…"
+          placeholderTextColor={K.muted}
+          style={fieldStyle}
+        />
+        <KLabel>Nội dung</KLabel>
+        <TextInput
+          value={content}
+          onChangeText={setContent}
+          multiline
+          placeholder="Chi tiết…"
+          placeholderTextColor={K.muted}
+          style={[fieldStyle, { minHeight: 120, paddingTop: 12, paddingBottom: 12, textAlignVertical: "top" }]}
+        />
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14, marginBottom: 6 }}>
+          <Ionicons name="pin" size={18} color={K.accent} style={{ marginRight: 10 }} />
+          <Text style={{ flex: 1, color: K.text, fontSize: 15, fontWeight: "600" }}>Ghim lên đầu</Text>
+          <Switch
+            value={pinned}
+            onValueChange={setPinned}
+            trackColor={{ false: K.field, true: K.accent }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor={K.field}
+          />
+        </View>
+      </KSheet>
+    </View>
   );
 }
-
-const mk_styles = (C: ThemeTokens) => StyleSheet.create({
-  // Card sáng
-  card: {
-    borderRadius: 14,
-    overflow: "hidden",
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.border,
-    shadowColor: sk("#000", "#1B3A7A"),
-    shadowOpacity: sk(0.06, 0.1),
-    shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 10,
-    elevation: 3,
-  },
-
-  // Label/input sáng
-  label: { color: C.text3, marginBottom: 6, fontWeight: "600" },
-  input: {
-    color: C.text,
-    backgroundColor: C.field,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 12,
-  },
-  checkLabel: { color: C.text2, fontWeight: "600" },
-
-  // Button primary (gradient tím)
-  btnPrimary: {
-    height: 44,
-    minWidth: 150,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  btnPrimaryText: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
-  btnLight: {
-    height: 44,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.field,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  btnLightText: { color: C.text2, fontWeight: "800", fontSize: 14 },
-
-  // Items
-  itemTitle: { color: C.text, fontWeight: "800", fontSize: 16 },
-  itemBody: { color: C.text2, marginTop: 6, lineHeight: 20 },
-  itemTime: { color: C.sub, marginTop: 8, fontSize: 12 },
-
-  pinBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: C.redSoft,
-    borderWidth: 1,
-    borderColor: C.redSoft,
-  },
-  pinBadgeText: { color: C.redText, fontSize: 11, fontWeight: "800" },
-
-  adminRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 12,
-    flexWrap: "wrap",
-  },
-  iconBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: C.field,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  iconBtnDanger: { backgroundColor: C.redSoft, borderColor: C.redSoft },
-  iconBtnText: { color: C.text2, fontWeight: "700", fontSize: 13 },
-});

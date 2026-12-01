@@ -50,6 +50,12 @@ export const clubsApiSlice = apiSlice.injectEndpoints({
         method: "POST",
         body: userId ? { userId, role } : { nickname, role }, // 👈 hỗ trợ nickname
       }),
+      // thêm xong: làm mới danh sách thành viên + số thành viên ở trang CLB
+      invalidatesTags: (res, err, { id }) => [
+        { type: "ClubMember", id },
+        { type: "ClubMember", id: `INVITES-${id}` },
+        { type: "Club", id },
+      ],
     }),
 
     setRole: builder.mutation({
@@ -156,7 +162,8 @@ export const clubsApiSlice = apiSlice.injectEndpoints({
       },
       providesTags: (res, err, { id }) => [{ type: "ClubEvent", id }],
     }),
-    createEvent: builder.mutation({
+    // tên riêng: tránh trùng createEvent/updateEvent của slices/eventsApiSlice.js (sự kiện sân)
+    createClubEvent: builder.mutation({
       query: ({ id, ...body }) => ({
         url: `/api/clubs/${id}/events`,
         method: "POST",
@@ -164,7 +171,7 @@ export const clubsApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (res, err, { id }) => [{ type: "ClubEvent", id }],
     }),
-    updateEvent: builder.mutation({
+    updateClubEvent: builder.mutation({
       query: ({ id, eventId, ...body }) => ({
         url: `/api/clubs/${id}/events/${eventId}`,
         method: "PATCH",
@@ -526,6 +533,120 @@ export const clubsApiSlice = apiSlice.injectEndpoints({
       query: ({ id }) => ({ url: `/api/clubs/${id}/matches/leaderboard` }),
       providesTags: (res, err, { id }) => [{ type: "ClubMatch", id }],
     }),
+
+    // ===== TÍNH NĂNG MỚI (giao diện CLB mới) =====
+    // Gợi ý người dùng khi thêm thành viên (quản trị): biệt danh / họ tên / số điện thoại
+    // → { items: [{ _id, nickname, name, avatar, province, rating, phoneMasked, status }] }
+    suggestMembers: builder.query({
+      query: ({ id, q }) => ({
+        url: `/api/clubs/${id}/members/suggest`,
+        params: { q },
+      }),
+      keepUnusedDataFor: 30,
+      providesTags: (res, err, { id }) => [{ type: "ClubMember", id }],
+    }),
+
+    // Mời bằng liên kết / mã QR → { code, url }
+    getClubInvite: builder.query({
+      query: ({ id }) => ({ url: `/api/clubs/${id}/invite` }),
+      providesTags: (res, err, { id }) => [{ type: "Club", id: `INVITE-${id}` }],
+    }),
+    resetClubInvite: builder.mutation({
+      query: ({ id }) => ({ url: `/api/clubs/${id}/invite/reset`, method: "POST" }),
+      invalidatesTags: (res, err, { id }) => [{ type: "Club", id: `INVITE-${id}` }],
+    }),
+    // Vào CLB bằng mã mời (nhận cả mã trần lẫn liên kết có ?invite=…) → { clubId, joined }
+    joinClubByCode: builder.mutation({
+      query: ({ code }) => ({
+        url: "/api/clubs/join-by-code",
+        method: "POST",
+        body: { code },
+      }),
+      invalidatesTags: (res) => [
+        { type: "Club", id: "LIST" },
+        ...(res?.clubId
+          ? [
+              { type: "Club", id: res.clubId },
+              { type: "ClubMember", id: res.clubId },
+            ]
+          : []),
+      ],
+    }),
+
+    // Đăng ký / huỷ suất buổi tập → { registered, registeredCount } (đầy suất: 409)
+    registerSession: builder.mutation({
+      query: ({ id, sessionId }) => ({
+        url: `/api/clubs/${id}/sessions/${sessionId}/register`,
+        method: "POST",
+      }),
+      invalidatesTags: (res, err, { id }) => [{ type: "ClubSession", id }],
+    }),
+    unregisterSession: builder.mutation({
+      query: ({ id, sessionId }) => ({
+        url: `/api/clubs/${id}/sessions/${sessionId}/register`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (res, err, { id }) => [{ type: "ClubSession", id }],
+    }),
+
+    // Nhắc đóng phí kỳ { key } → { sent }
+    remindDues: builder.mutation({
+      query: ({ id, key }) => ({
+        url: `/api/clubs/${id}/dues/remind`,
+        method: "POST",
+        body: { key },
+      }),
+    }),
+
+    // QR chuyển khoản quỹ CLB → { qrUrl, bankShortName, bankAccountNumber, bankAccountName } (404 nếu chưa cấu hình)
+    getClubFundQr: builder.query({
+      query: ({ id, amount, memo }) => {
+        const params = {};
+        if (amount) params.amount = amount;
+        if (memo) params.memo = memo;
+        return { url: `/api/clubs/${id}/finance/qr`, params };
+      },
+      providesTags: (res, err, { id }) => [{ type: "Club", id }],
+    }),
+
+    // Việc cần xử lý của quản trị → { pendingJoinRequests, unpaidDues, pendingBills }
+    // ── Lời mời vào CLB (tài khoản thường thêm thành viên → người được mời phải đồng ý) ──
+    listClubInvites: builder.query({
+      query: ({ id }) => ({ url: `/api/clubs/${id}/invites` }),
+      providesTags: (res, err, { id }) => [{ type: "ClubMember", id: `INVITES-${id}` }],
+    }),
+    cancelClubInvite: builder.mutation({
+      query: ({ id, inviteId }) => ({ url: `/api/clubs/${id}/invites/${inviteId}`, method: "DELETE" }),
+      invalidatesTags: (res, err, { id }) => [{ type: "ClubMember", id: `INVITES-${id}` }],
+    }),
+    listMyClubInvites: builder.query({
+      query: () => ({ url: `/api/clubs/invites/mine` }),
+      providesTags: [{ type: "Club", id: "MY-INVITES" }],
+    }),
+    acceptClubInvite: builder.mutation({
+      query: ({ inviteId }) => ({ url: `/api/clubs/invites/${inviteId}/accept`, method: "POST" }),
+      invalidatesTags: (res) => [
+        { type: "Club", id: "MY-INVITES" },
+        { type: "Club", id: "LIST" },
+        ...(res?.clubId ? [{ type: "Club", id: res.clubId }, { type: "ClubMember", id: res.clubId }] : []),
+      ],
+    }),
+    declineClubInvite: builder.mutation({
+      query: ({ inviteId }) => ({ url: `/api/clubs/invites/${inviteId}/decline`, method: "POST" }),
+      invalidatesTags: (res, err, arg) => [
+        { type: "Club", id: "MY-INVITES" },
+        ...(arg?.clubId ? [{ type: "Club", id: arg.clubId }] : []),
+      ],
+    }),
+
+    getClubTodo: builder.query({
+      query: ({ id }) => ({ url: `/api/clubs/${id}/todo` }),
+      providesTags: (res, err, { id }) => [
+        { type: "JoinRequest", id },
+        { type: "ClubDues", id },
+        { type: "Club", id: `TODO-${id}` },
+      ],
+    }),
   }),
   overrideExisting: false,
 });
@@ -549,8 +670,8 @@ export const {
   useRejectJoinMutation,
   // events
   useListEventsQuery,
-  useCreateEventMutation,
-  useUpdateEventMutation,
+  useCreateClubEventMutation,
+  useUpdateClubEventMutation,
   useDeleteEventMutation,
   useRsvpEventMutation,
   useListEventAttendeesQuery,
@@ -613,4 +734,21 @@ export const {
   useCreateMatchMutation,
   useDeleteMatchMutation,
   useClubLeaderboardQuery,
+
+  // tính năng mới
+  useSuggestMembersQuery,
+  useLazySuggestMembersQuery,
+  useGetClubInviteQuery,
+  useResetClubInviteMutation,
+  useJoinClubByCodeMutation,
+  useRegisterSessionMutation,
+  useUnregisterSessionMutation,
+  useRemindDuesMutation,
+  useGetClubFundQrQuery,
+  useGetClubTodoQuery,
+  useListClubInvitesQuery,
+  useCancelClubInviteMutation,
+  useListMyClubInvitesQuery,
+  useAcceptClubInviteMutation,
+  useDeclineClubInviteMutation,
 } = clubsApiSlice;

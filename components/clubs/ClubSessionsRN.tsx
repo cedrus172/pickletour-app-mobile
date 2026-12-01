@@ -1,21 +1,16 @@
 // components/clubs/ClubSessionsRN.tsx
-import React, { useState, useMemo } from "react";
-import {
-  View,
-  TouchableOpacity,
-  Alert,
-  StyleSheet,
-} from "react-native";
-import { TextInput } from "@/components/ui/i18nTextInput";
-import { Text } from "@/components/ui/i18nText";
+// Buổi tập của CLB (mẫu docs/mockups/clb-4-lich-buoi-tap.png): thẻ buổi tập có đăng ký suất,
+// điểm danh, danh sách người tham gia; form tạo/sửa trong bảng trượt; thẻ "Chuyên cần của bạn".
+// Tab "Lịch" (ClubScheduleRN) dùng lại SessionCard / SessionFormSheet / AttendanceCard ở đây.
+import React, { useEffect, useMemo, useState } from "react";
+import { Alert, TouchableOpacity, View, type ViewStyle } from "react-native";
 import dayjs from "dayjs";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
-import { Image as ExpoImage } from "expo-image";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import DateTimePickerModal from "react-native-modal-datetime-picker";
-import { Section, EmptyState } from "./ui";
-import { normalizeUrl } from "@/utils/normalizeUri";
+import { TextInput } from "@/components/ui/i18nTextInput";
+import { Text } from "@/components/ui/i18nText";
+import * as clubsApi from "@/slices/clubsApiSlice";
 import {
   useListSessionsQuery,
   useCreateSessionMutation,
@@ -25,272 +20,534 @@ import {
   useListSessionAttendanceQuery,
   useSessionStatsQuery,
 } from "@/slices/clubsApiSlice";
-import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
-import { sk } from "@/hooks/uiVersion";
+import {
+  useClubKit,
+  KCard,
+  KSectionTitle,
+  KButton,
+  KTag,
+  KProgress,
+  KAvatar,
+  KAvatarStack,
+  KMeta,
+  KEmpty,
+  KSheet,
+  KLabel,
+  useKFieldStyle,
+} from "./kit";
 
-const getApiErrMsg = (e: any) =>
-  e?.data?.message ||
-  e?.error ||
-  (typeof e?.data === "string" ? e.data : "Có lỗi xảy ra.");
-const fmt = (s: any) => dayjs(s).format("HH:mm, DD/MM/YYYY");
+/* ───────── Dùng chung cho các tab Lịch / Quỹ / BXH ───────── */
+export const getApiErrMsg = (e: any) =>
+  e?.data?.message || e?.error || (typeof e?.data === "string" ? e.data : "Có lỗi xảy ra.");
 
+/** Hook mutation thay thế khi bản slice trên máy chưa có endpoint mới (tránh vỡ màn). */
+export const missingMutation = () =>
+  [
+    (_arg: any) => ({
+      unwrap: () => Promise.reject({ data: { message: "Máy chủ chưa hỗ trợ tính năng này." } }),
+    }),
+    { isLoading: false },
+  ] as any;
+
+const api: any = clubsApi;
+const useRegisterSessionMutation: () => any = api.useRegisterSessionMutation || missingMutation;
+const useUnregisterSessionMutation: () => any = api.useUnregisterSessionMutation || missingMutation;
+
+const WEEKDAYS = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+/** "Thứ 7, 06/12" */
+export const fmtDay = (d: any) => {
+  const x = dayjs(d);
+  return `${WEEKDAYS[x.day()]}, ${x.format("DD/MM")}`;
+};
+export const userLabel = (u: any) => u?.nickname || u?.fullName || u?.name || "Người dùng";
+/** Thứ Hai đầu tuần của ngày d */
+export const mondayOf = (d: any) => {
+  const x = dayjs(d).startOf("day");
+  return x.subtract((x.day() + 6) % 7, "day");
+};
+/** Buổi coi là đã qua sau giờ bắt đầu 6 tiếng */
+export const isSessionPast = (s: any) => new Date(s?.startAt).getTime() < Date.now() - 6 * 3600 * 1000;
+
+/* ───────── Người đã điểm danh (mở mới tải) ───────── */
 function Attendees({ clubId, session }: { clubId: string; session: any }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
   const [open, setOpen] = useState(false);
-  const { data, isFetching } = useListSessionAttendanceQuery(
-    { id: clubId, sessionId: session._id },
-    { skip: !open }
-  );
+  const { data, isFetching } = useListSessionAttendanceQuery({ id: clubId, sessionId: session._id }, { skip: !open });
   const people = data?.items || [];
   const count = Number(session.attendeeCount || 0);
   if (!count) return null;
   return (
-    <View style={{ marginTop: 8 }}>
-      <TouchableOpacity onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <MaterialCommunityIcons name={open ? "chevron-up" : "chevron-down"} size={16} color={C.text3} />
-        <Text style={{ color: C.text3, fontWeight: "700", fontSize: 12.5 }}>Người tham gia ({count})</Text>
+    <View style={{ marginTop: 12 }}>
+      <TouchableOpacity onPress={() => setOpen((v) => !v)} hitSlop={8} style={{ flexDirection: "row", alignItems: "center" }}>
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={15} color={K.sub} />
+        <Text style={{ color: K.sub, fontWeight: "700", fontSize: 13, marginLeft: 4 }}>Đã điểm danh ({count})</Text>
       </TouchableOpacity>
-      {open && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+      {open ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 8 }}>
           {isFetching ? (
-            <Text style={{ color: C.sub, fontSize: 12 }}>Đang tải…</Text>
+            <Text style={{ color: K.sub, fontSize: 12.5 }}>Đang tải…</Text>
           ) : (
             people.map((u: any) => (
-              <View key={u._id} style={styles.attChip}>
-                <ExpoImage source={{ uri: normalizeUrl(u.avatar) }} style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: C.field }} />
-                <Text style={{ color: C.text2, fontSize: 12, fontWeight: "600" }}>{u.nickname || u.fullName || "Người dùng"}</Text>
+              <View
+                key={u._id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: K.field,
+                  borderRadius: 999,
+                  paddingVertical: 3,
+                  paddingLeft: 3,
+                  paddingRight: 10,
+                  marginRight: 6,
+                  marginBottom: 6,
+                }}
+              >
+                <KAvatar uri={u.avatar} name={userLabel(u)} size={22} />
+                <Text style={{ color: K.text2, fontSize: 12.5, fontWeight: "600", marginLeft: 6 }}>{userLabel(u)}</Text>
               </View>
             ))
           )}
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
 
-export default function ClubSessionsRN({
-  club,
+/* ───────── Thẻ buổi tập ───────── */
+export function SessionCard({
+  clubId,
+  session: s,
   canManage,
+  isMember,
+  onEdit,
 }: {
-  club: any;
+  clubId: string;
+  session: any;
   canManage: boolean;
+  isMember: boolean;
+  onEdit?: (s: any) => void;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
-  const id = club?._id;
-  const [view, setView] = useState<"list" | "stats">("list");
+  const { K } = useClubKit();
+  const [checkin, { isLoading: checking }] = useCheckinSessionMutation();
+  const [deleteSession] = useDeleteSessionMutation();
+  const [registerSession, { isLoading: registering }] = useRegisterSessionMutation();
+  const [unregisterSession, { isLoading: unregistering }] = useUnregisterSessionMutation();
 
-  const { data, isLoading } = useListSessionsQuery({ id }, { skip: !id });
-  const { data: stats } = useSessionStatsQuery({ id }, { skip: !id || view !== "stats" });
+  const past = isSessionPast(s);
+  // Máy chủ cũ chưa trả các trường đăng ký suất → ẩn phần đăng ký thay vì báo lỗi.
+  const supportsRegister = s?.registeredCount !== undefined || s?.capacity !== undefined;
+  const capacity = Math.max(0, Number(s?.capacity) || 0);
+  const registeredCount = Math.max(0, Number(s?.registeredCount) || 0);
+  const registrants: any[] = Array.isArray(s?.registrants) ? s.registrants : [];
+  const myRegistered = !!s?.myRegistered;
+  const full = capacity > 0 && registeredCount >= capacity;
+
+  const doRegister = async () => {
+    try {
+      if (myRegistered) await unregisterSession({ id: clubId, sessionId: s._id }).unwrap();
+      else await registerSession({ id: clubId, sessionId: s._id }).unwrap();
+      Haptics.selectionAsync();
+    } catch (e) {
+      Alert.alert("Lỗi", getApiErrMsg(e));
+    }
+  };
+  const doCheckin = async () => {
+    try {
+      await checkin({ id: clubId, sessionId: s._id }).unwrap();
+      Haptics.selectionAsync();
+    } catch (e) {
+      Alert.alert("Lỗi", getApiErrMsg(e));
+    }
+  };
+  const remove = () =>
+    Alert.alert("Xoá buổi tập", "Xoá buổi tập này?", [
+      { text: "Huỷ", style: "cancel" },
+      {
+        text: "Xoá",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteSession({ id: clubId, sessionId: s._id }).unwrap();
+          } catch (e) {
+            Alert.alert("Lỗi", getApiErrMsg(e));
+          }
+        },
+      },
+    ]);
+
+  const showRegisterBtn = supportsRegister && isMember && !past;
+
+  return (
+    <KCard style={{ marginBottom: 12, opacity: past ? 0.78 : 1 }}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <KTag label="Buổi tập" solid />
+        {past ? <KTag label="Đã diễn ra" tone="muted" style={{ marginLeft: 8 }} /> : null}
+        <View style={{ flex: 1 }} />
+        {canManage ? (
+          <>
+            <TouchableOpacity onPress={() => onEdit?.(s)} hitSlop={8} style={{ padding: 4 }}>
+              <Ionicons name="create-outline" size={19} color={K.sub} />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={remove} hitSlop={8} style={{ padding: 4, marginLeft: 8 }}>
+              <Ionicons name="trash-outline" size={19} color={K.red} />
+            </TouchableOpacity>
+          </>
+        ) : null}
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "flex-start", marginTop: 10 }}>
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={{ color: K.text, fontSize: 19, fontWeight: "800" }}>{s.title || "Buổi tập"}</Text>
+          <KMeta icon="calendar-outline" text={`${fmtDay(s.startAt)} · ${dayjs(s.startAt).format("HH:mm")}`} />
+          {s.location ? <KMeta icon="location-outline" text={s.location} /> : null}
+        </View>
+        {registrants.length || registeredCount ? (
+          <View style={{ marginTop: 4 }}>
+            <KAvatarStack
+              users={registrants.map((u) => ({ avatar: u?.avatar, name: userLabel(u) }))}
+              max={4}
+              size={30}
+              total={registeredCount || registrants.length}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {s.note ? <Text style={{ color: K.text2, fontSize: 14, marginTop: 8 }}>{s.note}</Text> : null}
+
+      {supportsRegister && capacity > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12 }}>
+          <Text style={{ color: K.text, fontSize: 14, fontWeight: "700", marginRight: 12 }}>
+            {registeredCount}/{capacity} suất
+          </Text>
+          <KProgress value={registeredCount} max={capacity} style={{ flex: 1 }} />
+        </View>
+      ) : supportsRegister && registeredCount > 0 ? (
+        <Text style={{ color: K.sub, fontSize: 13, marginTop: 10 }}>{registeredCount} người đã đăng ký</Text>
+      ) : null}
+
+      {showRegisterBtn || isMember ? (
+        <View style={{ flexDirection: "row", marginTop: 14 }}>
+          {showRegisterBtn ? (
+            <KButton
+              flex
+              title={myRegistered ? "Huỷ đăng ký" : full ? "Đã đủ suất" : "Đăng ký suất"}
+              variant={myRegistered ? "ghost" : "volt"}
+              disabled={!myRegistered && full}
+              loading={registering || unregistering}
+              onPress={doRegister}
+              style={{ marginRight: 10 }}
+            />
+          ) : null}
+          {isMember ? (
+            <KButton
+              flex
+              title={s.myCheckedIn ? "Đã điểm danh" : "Điểm danh"}
+              icon={s.myCheckedIn ? "checkmark-circle" : "checkbox-outline"}
+              variant={s.myCheckedIn ? "primary" : "outline"}
+              loading={checking}
+              onPress={doCheckin}
+            />
+          ) : null}
+        </View>
+      ) : null}
+
+      <Attendees clubId={clubId} session={s} />
+    </KCard>
+  );
+}
+
+/* ───────── Form tạo / sửa buổi tập ───────── */
+export function SessionFormSheet({
+  clubId,
+  visible,
+  onClose,
+  editing,
+}: {
+  clubId: string;
+  visible: boolean;
+  onClose: () => void;
+  editing?: any | null;
+}) {
+  const { K } = useClubKit();
+  const field = useKFieldStyle();
   const [createSession, { isLoading: creating }] = useCreateSessionMutation();
   const [updateSession, { isLoading: updating }] = useUpdateSessionMutation();
-  const [deleteSession] = useDeleteSessionMutation();
-  const [checkin] = useCheckinSessionMutation();
 
-  const [showForm, setShowForm] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
   const [title, setTitle] = useState("Buổi tập");
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
   const [repeatWeeks, setRepeatWeeks] = useState("1");
+  const [capacity, setCapacity] = useState("0");
   const [startAt, setStartAt] = useState<Date>(dayjs().add(1, "hour").startOf("hour").toDate());
   const [showDate, setShowDate] = useState(false);
 
-  const items = data?.items || [];
-
-  const resetForm = () => {
-    setEditId(null);
-    setTitle("Buổi tập");
-    setLocation("");
-    setNote("");
+  const editId: string | null = editing?._id || null;
+  useEffect(() => {
+    if (!visible) return;
+    setTitle(editing?.title || "Buổi tập");
+    setLocation(editing?.location || "");
+    setNote(editing?.note || "");
     setRepeatWeeks("1");
-    setStartAt(dayjs().add(1, "hour").startOf("hour").toDate());
-    setShowForm(false);
-  };
-  const startEdit = (s: any) => {
-    setEditId(s._id);
-    setTitle(s.title || "Buổi tập");
-    setLocation(s.location || "");
-    setNote(s.note || "");
-    setStartAt(new Date(s.startAt));
-    setShowForm(true);
-  };
+    setCapacity(String(Math.max(0, Number(editing?.capacity) || 0)));
+    setStartAt(editing?.startAt ? new Date(editing.startAt) : dayjs().add(1, "hour").startOf("hour").toDate());
+    setShowDate(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, editId]);
+
   const submit = async () => {
     const body: any = {
       title: title.trim() || "Buổi tập",
       startAt: startAt.toISOString(),
       location: location.trim(),
       note: note.trim(),
+      capacity: Math.max(0, parseInt(capacity, 10) || 0),
     };
     try {
-      if (editId) await updateSession({ id, sessionId: editId, ...body }).unwrap();
+      if (editId) await updateSession({ id: clubId, sessionId: editId, ...body }).unwrap();
       else {
         const n = Math.max(1, parseInt(repeatWeeks, 10) || 1);
-        await createSession({ id, ...body, repeatWeeks: n }).unwrap();
+        await createSession({ id: clubId, ...body, repeatWeeks: n }).unwrap();
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      resetForm();
-    } catch (e) {
-      Alert.alert("Lỗi", getApiErrMsg(e));
-    }
-  };
-  const remove = (s: any) =>
-    Alert.alert("Xoá buổi tập", "Xoá buổi tập này?", [
-      { text: "Huỷ", style: "cancel" },
-      { text: "Xoá", style: "destructive", onPress: async () => { try { await deleteSession({ id, sessionId: s._id }).unwrap(); } catch (e) { Alert.alert("Lỗi", getApiErrMsg(e)); } } },
-    ]);
-  const doCheckin = async (s: any) => {
-    try {
-      await checkin({ id, sessionId: s._id }).unwrap();
-      Haptics.selectionAsync();
+      onClose();
     } catch (e) {
       Alert.alert("Lỗi", getApiErrMsg(e));
     }
   };
 
   return (
-    <Section title="Buổi tập">
-      <View style={styles.viewToggle}>
-        {[{ k: "list", l: "Buổi tập" }, { k: "stats", l: "Chuyên cần" }].map((v) => (
-          <TouchableOpacity key={v.k} style={[styles.viewBtn, view === v.k && styles.viewBtnActive]} onPress={() => setView(v.k as any)}>
-            <Text style={[styles.viewBtnText, view === v.k && { color: "#fff" }]}>{v.l}</Text>
-          </TouchableOpacity>
-        ))}
+    <KSheet
+      visible={visible}
+      onClose={onClose}
+      title={editId ? "Sửa buổi tập" : "Tạo buổi tập"}
+      footer={<KButton title={editId ? "Lưu thay đổi" : "Tạo buổi tập"} variant="volt" size="lg" loading={creating || updating} onPress={submit} />}
+    >
+      <KLabel>Tên buổi</KLabel>
+      <TextInput style={field} value={title} onChangeText={setTitle} placeholder="Buổi tập" placeholderTextColor={K.muted} />
+
+      <KLabel>Thời gian</KLabel>
+      <TouchableOpacity activeOpacity={0.8} style={[field as ViewStyle, { flexDirection: "row", alignItems: "center" }]} onPress={() => setShowDate(true)}>
+        <Ionicons name="calendar-outline" size={17} color={K.sub} style={{ marginRight: 8 }} />
+        <Text style={{ color: K.text, fontSize: 15 }}>{`${fmtDay(startAt)} · ${dayjs(startAt).format("HH:mm")}`}</Text>
+      </TouchableOpacity>
+      <DateTimePickerModal
+        isVisible={showDate}
+        mode="datetime"
+        date={startAt}
+        onConfirm={(d) => {
+          setStartAt(d);
+          setShowDate(false);
+        }}
+        onCancel={() => setShowDate(false)}
+        is24Hour
+        minuteInterval={5}
+      />
+
+      <KLabel>Địa điểm</KLabel>
+      <TextInput style={field} value={location} onChangeText={setLocation} placeholder="Sân…" placeholderTextColor={K.muted} />
+
+      <View style={{ flexDirection: "row" }}>
+        <View style={{ flex: 1, marginRight: editId ? 0 : 10 }}>
+          <KLabel>Số suất (0 = không giới hạn)</KLabel>
+          <TextInput
+            style={field}
+            value={capacity}
+            onChangeText={(t) => setCapacity(t.replace(/[^\d]/g, ""))}
+            keyboardType="numeric"
+            placeholder="0"
+            placeholderTextColor={K.muted}
+          />
+        </View>
+        {!editId ? (
+          <View style={{ flex: 1 }}>
+            <KLabel>Lặp hàng tuần (số tuần)</KLabel>
+            <TextInput
+              style={field}
+              value={repeatWeeks}
+              onChangeText={(t) => setRepeatWeeks(t.replace(/[^\d]/g, ""))}
+              keyboardType="numeric"
+              placeholder="1"
+              placeholderTextColor={K.muted}
+            />
+          </View>
+        ) : null}
       </View>
 
-      {view === "stats" ? (
-        <>
-          <Text style={{ color: C.sub, fontSize: 12, marginBottom: 8 }}>Tổng số buổi: {stats?.totalSessions || 0}</Text>
-          {(stats?.items || []).length === 0 ? (
-            <EmptyState label="Chưa có dữ liệu chuyên cần" icon="calendar-check" />
-          ) : (
-            <View style={styles.card}>
-              {(stats?.items || []).map((it: any, i: number) => (
-                <View key={it.user._id} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: C.border }]}>
-                  <Text style={[styles.rank, i < 3 && { color: C.amberText }]}>{i + 1}</Text>
-                  <ExpoImage source={{ uri: normalizeUrl(it.user.avatar) }} style={styles.avatar} />
-                  <Text style={styles.name} numberOfLines={1}>{it.user.nickname || it.user.fullName || "Người dùng"}</Text>
-                  <Text style={styles.count}>{it.count} buổi</Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </>
-      ) : (
-        <>
-          {canManage && (
-            <View style={styles.card}>
-              {!showForm ? (
-                <TouchableOpacity style={styles.addBtn} onPress={() => { resetForm(); setShowForm(true); }}>
-                  <LinearGradient colors={sk<[string, string]>(["#667eea", "#764ba2"], ["#2F8BFF", "#1466F2"])} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                  <MaterialCommunityIcons name="plus" size={15} color="#fff" />
-                  <Text style={styles.addBtnText}>Tạo buổi tập</Text>
-                </TouchableOpacity>
-              ) : (
-                <View>
-                  <Text style={styles.label}>Tên buổi</Text>
-                  <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholderTextColor={C.muted} />
-                  <Text style={styles.label}>Thời gian</Text>
-                  <TouchableOpacity style={styles.input} onPress={() => setShowDate(true)}>
-                    <Text style={{ color: C.text, paddingVertical: 2 }}>{fmt(startAt)}</Text>
-                  </TouchableOpacity>
-                  <DateTimePickerModal isVisible={showDate} mode="datetime" date={startAt} onConfirm={(d) => { setStartAt(d); setShowDate(false); }} onCancel={() => setShowDate(false)} is24Hour minuteInterval={5} />
-                  <Text style={styles.label}>Địa điểm</Text>
-                  <TextInput style={styles.input} value={location} onChangeText={setLocation} placeholder="Sân…" placeholderTextColor={C.muted} />
-                  {!editId && (
-                    <>
-                      <Text style={styles.label}>Lặp lại hàng tuần (số tuần)</Text>
-                      <TextInput style={styles.input} value={repeatWeeks} onChangeText={(t) => setRepeatWeeks(t.replace(/[^\d]/g, ""))} keyboardType="numeric" />
-                    </>
-                  )}
-                  <Text style={styles.label}>Ghi chú</Text>
-                  <TextInput style={[styles.input, { minHeight: 50, textAlignVertical: "top" }]} value={note} onChangeText={setNote} multiline placeholderTextColor={C.muted} />
-                  <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-                    <TouchableOpacity style={styles.primaryBtn} onPress={submit} disabled={creating || updating}>
-                      <LinearGradient colors={sk<[string, string]>(["#667eea", "#764ba2"], ["#2F8BFF", "#1466F2"])} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                      <Text style={styles.primaryBtnText}>{editId ? "Lưu" : "Tạo"}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.lightBtn} onPress={resetForm}>
-                      <Text style={styles.lightBtnText}>Huỷ</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </View>
-          )}
-
-          {!isLoading && items.length === 0 ? (
-            <EmptyState label="Chưa có buổi tập nào" icon="calendar-blank-outline" />
-          ) : (
-            items.map((s: any) => {
-              const past = new Date(s.startAt) < new Date(Date.now() - 6 * 3600 * 1000);
-              return (
-                <View key={s._id} style={[styles.card, past && { opacity: 0.8 }]}>
-                  <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.sTitle}>{s.title}</Text>
-                      <Text style={styles.sMeta}>{fmt(s.startAt)}{s.location ? ` · ${s.location}` : ""}</Text>
-                      {!!s.note && <Text style={styles.sNote}>{s.note}</Text>}
-                    </View>
-                    {canManage && (
-                      <View style={{ flexDirection: "row" }}>
-                        <TouchableOpacity onPress={() => startEdit(s)} style={{ padding: 4 }}>
-                          <MaterialCommunityIcons name="pencil" size={17} color={C.muted} />
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={() => remove(s)} style={{ padding: 4 }}>
-                          <MaterialCommunityIcons name="trash-can-outline" size={17} color={C.redText} />
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-                    <TouchableOpacity style={[styles.checkinBtn, s.myCheckedIn && styles.checkinBtnActive]} onPress={() => doCheckin(s)}>
-                      <MaterialCommunityIcons name="check" size={14} color={s.myCheckedIn ? "#fff" : C.greenText} />
-                      <Text style={[styles.checkinText, s.myCheckedIn && { color: "#fff" }]}>{s.myCheckedIn ? "Đã điểm danh" : "Điểm danh"}</Text>
-                    </TouchableOpacity>
-                    <Text style={{ color: C.sub, fontSize: 12 }}>{s.attendeeCount || 0} người tham gia</Text>
-                  </View>
-                  <Attendees clubId={id} session={s} />
-                </View>
-              );
-            })
-          )}
-        </>
-      )}
-    </Section>
+      <KLabel>Ghi chú</KLabel>
+      <TextInput
+        style={[field, { minHeight: 72, paddingTop: 12, textAlignVertical: "top" }]}
+        value={note}
+        onChangeText={setNote}
+        multiline
+        placeholder="Ghi chú cho thành viên…"
+        placeholderTextColor={K.muted}
+      />
+    </KSheet>
   );
 }
 
-const mk_styles = (C: ThemeTokens) => StyleSheet.create({
-  viewToggle: { flexDirection: "row", gap: 8, marginBottom: 10 },
-  viewBtn: { flex: 1, alignItems: "center", paddingVertical: 9, borderRadius: 10, backgroundColor: C.field, borderWidth: 1, borderColor: C.border },
-  viewBtnActive: { backgroundColor: sk("#667eea", "#1466F2"), borderColor: sk("#667eea", "#1466F2") },
-  viewBtnText: { color: C.text2, fontWeight: "800", fontSize: 13.5 },
+/* ───────── Thẻ "Chuyên cần của bạn" ───────── */
+export function AttendanceCard({
+  clubId,
+  sessions,
+  isMember,
+}: {
+  clubId: string;
+  sessions: any[];
+  isMember: boolean;
+}) {
+  const { K } = useClubKit();
+  const [openBoard, setOpenBoard] = useState(false);
+  const { data: stats, isFetching } = useSessionStatsQuery({ id: clubId }, { skip: !clubId || !openBoard });
 
-  card: { backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 12, marginBottom: 10 },
-  label: { color: C.text3, fontSize: 12.5, fontWeight: "600", marginTop: 10, marginBottom: 5 },
-  input: { padding: 11, borderRadius: 12, borderWidth: 1, borderColor: C.border, backgroundColor: C.field, color: C.text },
+  const mine = useMemo(() => {
+    const now = dayjs();
+    const monthStart = now.startOf("month");
+    const happened = (sessions || [])
+      .filter((s) => s?.startAt && !dayjs(s.startAt).isAfter(now))
+      .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
+    const month = happened.filter((s) => !dayjs(s.startAt).isBefore(monthStart));
+    const attended = month.filter((s) => s.myCheckedIn).length;
 
-  addBtn: { flexDirection: "row", gap: 6, alignSelf: "flex-start", height: 40, paddingHorizontal: 18, borderRadius: 999, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  addBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
-  primaryBtn: { height: 40, paddingHorizontal: 20, borderRadius: 999, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  primaryBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
-  lightBtn: { height: 40, paddingHorizontal: 18, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: C.field, borderWidth: 1, borderColor: C.border },
-  lightBtnText: { color: C.text2, fontWeight: "800", fontSize: 14 },
+    // Chuỗi tuần liên tiếp có điểm danh, đếm ngược từ tuần này (tuần này chưa có thì bắt đầu từ tuần trước).
+    const weeks = new Set(happened.filter((s) => s.myCheckedIn).map((s) => mondayOf(s.startAt).format("YYYY-MM-DD")));
+    let cursor = mondayOf(now);
+    if (!weeks.has(cursor.format("YYYY-MM-DD"))) cursor = cursor.subtract(7, "day");
+    let streak = 0;
+    while (weeks.has(cursor.format("YYYY-MM-DD"))) {
+      streak += 1;
+      cursor = cursor.subtract(7, "day");
+    }
+    return { month, attended, streak };
+  }, [sessions]);
 
-  sTitle: { color: C.text, fontWeight: "800", fontSize: 15.5 },
-  sMeta: { color: C.text3, fontSize: 13, marginTop: 3 },
-  sNote: { color: C.text2, fontSize: 13, marginTop: 6 },
-  checkinBtn: { flexDirection: "row", gap: 5, alignItems: "center", height: 34, paddingHorizontal: 14, borderRadius: 999, backgroundColor: C.greenSoft, borderWidth: 1, borderColor: C.greenSoft },
-  checkinBtnActive: { backgroundColor: "#3BA55D", borderColor: "#3BA55D" },
-  checkinText: { color: C.greenText, fontWeight: "800", fontSize: 12.5 },
+  const board = stats?.items || [];
 
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
-  rank: { width: 22, textAlign: "center", fontWeight: "800", color: C.sub },
-  avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.field },
-  name: { flex: 1, color: C.text, fontWeight: "600", fontSize: 14 },
-  count: { color: C.text2, fontWeight: "700", fontSize: 13.5 },
+  return (
+    <KCard style={{ marginBottom: 12 }}>
+      {isMember ? (
+        <>
+          <Text style={{ color: K.text, fontSize: 16.5, fontWeight: "800" }}>Chuyên cần của bạn</Text>
+          {mine.month.length === 0 ? (
+            <Text style={{ color: K.sub, fontSize: 13.5, marginTop: 8 }}>Tháng này chưa có buổi tập nào diễn ra.</Text>
+          ) : (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-end", marginTop: 6 }}>
+                <Text style={{ color: K.accent, fontSize: 40, fontWeight: "900", lineHeight: 46 }}>{mine.attended}</Text>
+                <Text style={{ color: K.text, fontSize: 26, fontWeight: "800", lineHeight: 40, marginLeft: 3 }}>/{mine.month.length}</Text>
+              </View>
+              <Text style={{ color: K.text2, fontSize: 14 }}>buổi tháng này</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 10 }}>
+                {mine.month.slice(-16).map((s: any) => (
+                  <View
+                    key={s._id}
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: 7,
+                      marginRight: 9,
+                      marginBottom: 6,
+                      backgroundColor: s.myCheckedIn ? K.accent : K.field,
+                      borderWidth: s.myCheckedIn ? 0 : 1,
+                      borderColor: K.line,
+                    }}
+                  />
+                ))}
+              </View>
+            </>
+          )}
+          {mine.streak > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
+              <Ionicons name="flame-outline" size={17} color={K.accent} />
+              <Text style={{ color: K.text2, fontSize: 14, marginLeft: 6 }}>Chuỗi {mine.streak} tuần liên tiếp</Text>
+            </View>
+          ) : null}
+        </>
+      ) : null}
 
-  attChip: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: C.field, borderRadius: 999, paddingVertical: 3, paddingHorizontal: 8, borderWidth: 1, borderColor: C.border },
-});
+      <TouchableOpacity
+        onPress={() => setOpenBoard((v) => !v)}
+        hitSlop={8}
+        style={{ flexDirection: "row", alignItems: "center", marginTop: isMember ? 14 : 0 }}
+      >
+        <Ionicons name="podium-outline" size={16} color={K.accent} />
+        <Text style={{ color: K.accent, fontSize: 14, fontWeight: "700", marginLeft: 6, flex: 1 }}>Bảng chuyên cần CLB</Text>
+        <Ionicons name={openBoard ? "chevron-up" : "chevron-down"} size={16} color={K.accent} />
+      </TouchableOpacity>
+      {openBoard ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={{ color: K.sub, fontSize: 12.5, marginBottom: 4 }}>Tổng số buổi: {stats?.totalSessions || 0}</Text>
+          {isFetching && !board.length ? (
+            <Text style={{ color: K.sub, fontSize: 13 }}>Đang tải…</Text>
+          ) : board.length === 0 ? (
+            <Text style={{ color: K.sub, fontSize: 13 }}>Chưa có dữ liệu chuyên cần.</Text>
+          ) : (
+            board.map((it: any, i: number) => (
+              <View
+                key={it.user._id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingVertical: 8,
+                  borderTopWidth: i > 0 ? 1 : 0,
+                  borderTopColor: K.border,
+                }}
+              >
+                <Text style={{ width: 24, textAlign: "center", fontWeight: "800", color: i < 3 ? K.volt : K.sub }}>{i + 1}</Text>
+                <KAvatar uri={it.user.avatar} name={userLabel(it.user)} size={30} style={{ marginHorizontal: 8 }} />
+                <Text numberOfLines={1} style={{ flex: 1, color: K.text, fontWeight: "600", fontSize: 14 }}>
+                  {userLabel(it.user)}
+                </Text>
+                <Text style={{ color: K.text2, fontWeight: "700", fontSize: 13.5 }}>{it.count} buổi</Text>
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
+    </KCard>
+  );
+}
+
+/* ───────── Tab riêng "Buổi tập" (giữ cho các nơi còn dùng) ───────── */
+export default function ClubSessionsRN({ club, canManage }: { club: any; canManage: boolean }) {
+  const id = club?._id;
+  const isMember = !!club?._my?.isMember || canManage;
+  const { data, isLoading } = useListSessionsQuery({ id }, { skip: !id });
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+
+  const items: any[] = data?.items || [];
+
+  return (
+    <View style={{ paddingHorizontal: 16 }}>
+      <KSectionTitle
+        title="Buổi tập"
+        action={canManage ? "Tạo buổi tập" : undefined}
+        onAction={() => {
+          setEditing(null);
+          setFormOpen(true);
+        }}
+      />
+      {!isLoading && items.length === 0 ? (
+        <KEmpty icon="calendar-outline" title="Chưa có buổi tập nào" />
+      ) : (
+        items.map((s) => (
+          <SessionCard
+            key={s._id}
+            clubId={id}
+            session={s}
+            canManage={canManage}
+            isMember={isMember}
+            onEdit={(x) => {
+              setEditing(x);
+              setFormOpen(true);
+            }}
+          />
+        ))
+      )}
+      <AttendanceCard clubId={id} sessions={items} isMember={isMember} />
+      <SessionFormSheet clubId={id} visible={formOpen} onClose={() => setFormOpen(false)} editing={editing} />
+    </View>
+  );
+}

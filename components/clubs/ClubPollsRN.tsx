@@ -1,17 +1,10 @@
-// components/clubs/ClubPollsRN.tsx
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  View,
-  TouchableOpacity,
-  Alert,
-  StyleSheet,
-} from "react-native";
+// components/clubs/ClubPollsRN.tsx — khảo sát, hiển thị trong tab "Thảo luận" (mẫu docs/mockups/clb-7-thao-luan-khao-sat.png)
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import * as Haptics from "expo-haptics";
+import { Ionicons } from "@expo/vector-icons";
 import { TextInput } from "@/components/ui/i18nTextInput";
 import { Text } from "@/components/ui/i18nText";
-import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Section, ProgressBar, EmptyState } from "./ui";
 import {
   useListPollsQuery,
   useCreatePollMutation,
@@ -19,144 +12,120 @@ import {
   useClosePollMutation,
   useDeletePollMutation,
 } from "@/slices/clubsApiSlice";
-import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
-import { sk } from "@/hooks/uiVersion";
+import {
+  KButton,
+  KCard,
+  KLabel,
+  KRow,
+  KSectionTitle,
+  KSheet,
+  KTag,
+  useClubKit,
+  useKFieldStyle,
+} from "./kit";
 
 const getApiErrMsg = (e: any) =>
   e?.data?.message ||
   e?.error ||
   (typeof e?.data === "string" ? e.data : "Có lỗi xảy ra.");
 
-/* ---------- Card nền sáng phủ gradient tím rất nhẹ ---------- */
-function GradLightCard({
-  children,
-  style,
-  pad = 12,
+/** Chờ bảng trượt đóng hẳn rồi mới mở hộp thoại kế tiếp (iOS không mở chồng được). */
+const afterSheet = (fn: () => void) => setTimeout(fn, 320);
+
+/** "còn 2 ngày" / "còn 5 giờ" / "đang mở" / "đã đóng" */
+function pollStatusText(poll: any, closed: boolean) {
+  if (closed) return "đã đóng";
+  if (!poll?.closesAt) return "đang mở";
+  const ms = +new Date(poll.closesAt) - Date.now();
+  const hours = Math.ceil(ms / 3600000);
+  if (hours >= 24) return `còn ${Math.ceil(hours / 24)} ngày`;
+  if (hours >= 1) return `còn ${hours} giờ`;
+  return "sắp đóng";
+}
+
+/* ───────── Một lựa chọn dạng thanh phần trăm ───────── */
+const OptionBar = React.memo(function OptionBar({
+  text,
+  pct,
+  mine,
+  picked,
+  multiple,
+  disabled,
+  onPress,
 }: {
-  children: React.ReactNode;
-  style?: any;
-  pad?: number;
+  text: string;
+  pct: number;
+  mine: boolean;
+  picked: boolean;
+  multiple: boolean;
+  disabled: boolean;
+  onPress: () => void;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
+  const on = mine || picked;
   return (
-    <View style={[styles.card, style]}>
-      <LinearGradient
-        colors={sk<[string, string]>(["rgba(102,126,234,0.06)", "rgba(118,75,162,0.06)"], ["rgba(47,139,255,0.04)", "rgba(20,102,242,0.04)"])}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
+    <TouchableOpacity
+      activeOpacity={0.85}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        height: 46,
+        borderRadius: 12,
+        borderWidth: on ? 1.4 : 1,
+        borderColor: on ? K.accent : K.line,
+        overflow: "hidden",
+        justifyContent: "center",
+        marginTop: 8,
+      }}
+    >
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { width: `${Math.max(0, Math.min(100, pct))}%`, backgroundColor: K.accent, opacity: mine ? 0.42 : 0.16 },
+        ]}
       />
-      <View style={{ padding: pad }}>{children}</View>
-    </View>
-  );
-}
-
-function SmallPrimaryGradBtn({
-  title,
-  onPress,
-  loading,
-}: {
-  title: string;
-  onPress?: () => void;
-  loading?: boolean;
-}) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
-  return (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={onPress}
-      disabled={loading}
-      style={styles.smallBtn}
-    >
-      <LinearGradient
-        colors={sk<[string, string]>(["#667eea", "#764ba2"], ["#2F8BFF", "#1466F2"])}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
-      <Text style={styles.smallBtnText}>{loading ? "Đang xử lý…" : title}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 13 }}>
+        {multiple ? (
+          <Ionicons
+            name={picked ? "checkbox" : "square-outline"}
+            size={18}
+            color={picked ? K.accent : K.sub}
+            style={{ marginRight: 8 }}
+          />
+        ) : null}
+        <Text numberOfLines={1} style={{ flex: 1, color: K.text, fontSize: 15, fontWeight: on ? "800" : "600" }}>
+          {text}
+        </Text>
+        <Text style={{ color: K.text, fontSize: 14.5, fontWeight: "800", marginLeft: 10 }}>{Math.round(pct)}%</Text>
+        {mine ? <Ionicons name="checkmark-circle-outline" size={20} color={K.text} style={{ marginLeft: 7 }} /> : null}
+      </View>
     </TouchableOpacity>
   );
-}
+});
 
-function SmallLightBtn({
-  title,
-  onPress,
-  loading,
-}: {
-  title: string;
-  onPress?: () => void;
-  loading?: boolean;
-}) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
-  return (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={onPress}
-      disabled={loading}
-      style={styles.smallLightBtn}
-    >
-      <Text style={styles.smallLightText}>
-        {loading ? "Đang xử lý…" : title}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
-function SmallDangerGhostBtn({
-  title,
-  onPress,
-  loading,
-}: {
-  title: string;
-  onPress?: () => void;
-  loading?: boolean;
-}) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
-  return (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={onPress}
-      disabled={loading}
-      style={styles.smallDangerBtn}
-    >
-      <Text style={styles.smallDangerText}>
-        {loading ? "Đang xử lý…" : title}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
-/* ---------- 1 khảo sát ---------- */
-function PollItem({
+/* ───────── Một khảo sát ───────── */
+const PollCard = React.memo(function PollCard({
   clubId,
   poll,
   canManage,
   onRefetch,
+  onMenu,
 }: {
   clubId: string;
   poll: any;
   canManage: boolean;
   onRefetch: () => void;
+  onMenu: (poll: any) => void;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
   const [vote, { isLoading: voting }] = useVotePollMutation();
-  const [closePoll, { isLoading: closing }] = useClosePollMutation();
-  const [deletePoll] = useDeletePollMutation();
 
   const closed = !!poll.closesAt && new Date(poll.closesAt) < new Date();
   const people = Number(poll.voterCount || 0);
   const myOptionIds: string[] = poll.myOptionIds || [];
   const voted = myOptionIds.length > 0;
 
-  // lựa chọn cục bộ cho poll nhiều đáp án
+  // lựa chọn cục bộ cho khảo sát nhiều đáp án
   const [sel, setSel] = useState<Set<string>>(new Set(myOptionIds));
   useEffect(() => setSel(new Set(myOptionIds)), [poll.myOptionIds]);
 
@@ -185,136 +154,83 @@ function PollItem({
     }
   };
 
-  const confirmClose = () =>
-    Alert.alert("Đóng khảo sát", "Đóng khảo sát này? Sẽ không nhận thêm phiếu.", [
-      { text: "Huỷ", style: "cancel" },
-      {
-        text: "Đóng",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await closePoll({ id: clubId, pollId: poll._id }).unwrap();
-            Haptics.selectionAsync();
-            onRefetch();
-          } catch (e) {
-            Alert.alert("Lỗi", getApiErrMsg(e));
-          }
-        },
-      },
-    ]);
-
-  const confirmDelete = () =>
-    Alert.alert("Xoá khảo sát", "Xoá khảo sát này? Toàn bộ phiếu sẽ bị xoá.", [
-      { text: "Huỷ", style: "cancel" },
-      {
-        text: "Xoá",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await deletePoll({ id: clubId, pollId: poll._id }).unwrap();
-            Haptics.selectionAsync();
-            onRefetch();
-          } catch (e) {
-            Alert.alert("Lỗi", getApiErrMsg(e));
-          }
-        },
-      },
-    ]);
-
   return (
-    <GradLightCard style={{ marginBottom: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={[styles.title, { flex: 1 }]}>
+    <KCard style={{ marginBottom: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <Ionicons name="stats-chart" size={18} color={K.accent} style={{ marginRight: 8, marginTop: 3 }} />
+        <Text style={{ flex: 1, color: K.text, fontSize: 16.5, fontWeight: "800", lineHeight: 23 }}>
           {poll.question || poll.title}
         </Text>
-        {poll.multiple && (
-          <View style={styles.tag}>
-            <Text style={styles.tagText}>Nhiều lựa chọn</Text>
-          </View>
-        )}
+        {canManage ? (
+          <TouchableOpacity onPress={() => onMenu(poll)} hitSlop={12} style={{ marginLeft: 8, marginTop: 2 }}>
+            <Ionicons name="ellipsis-vertical" size={18} color={K.sub} />
+          </TouchableOpacity>
+        ) : null}
       </View>
-      <Text style={styles.subMeta}>{people} người đã bình chọn</Text>
+      {poll.multiple ? <KTag label="Nhiều lựa chọn" tone="muted" style={{ marginTop: 8 }} /> : null}
 
       {(poll.options || []).map((opt: any) => {
         const oid = opt.id || opt._id;
         const votes = poll.results?.[oid] ?? opt.votes ?? 0;
-        const picked = poll.multiple ? sel.has(oid) : myOptionIds.includes(oid);
         const isMyVote = myOptionIds.includes(oid);
-
+        const picked = poll.multiple ? sel.has(oid) : isMyVote;
         return (
-          <TouchableOpacity
+          <OptionBar
             key={oid}
-            activeOpacity={0.9}
+            text={opt.text}
+            pct={people ? (votes / people) * 100 : 0}
+            mine={isMyVote}
+            picked={picked}
+            multiple={!!poll.multiple}
             disabled={closed || voting}
             onPress={() => onTapOption(oid)}
-            style={[styles.option, picked && styles.optionPicked]}
-          >
-            <View style={styles.optionHead}>
-              <MaterialCommunityIcons
-                name={
-                  poll.multiple
-                    ? picked
-                      ? "checkbox-marked"
-                      : "checkbox-blank-outline"
-                    : picked
-                      ? "radiobox-marked"
-                      : "radiobox-blank"
-                }
-                size={18}
-                color={picked ? sk("#667eea", "#1466F2") : C.muted}
-                style={{ marginRight: 6 }}
-              />
-              <Text
-                style={[
-                  styles.optionText,
-                  isMyVote && { fontWeight: "800", color: C.text },
-                ]}
-              >
-                {opt.text}
-              </Text>
-            </View>
-            <ProgressBar progress={people ? votes / people : 0} />
-            <Text style={styles.countText}>
-              {people ? Math.round((votes / people) * 100) : 0}% • {votes} phiếu
-            </Text>
-          </TouchableOpacity>
+          />
         );
       })}
 
-      {/* Nút gửi cho poll nhiều đáp án */}
-      {poll.multiple && !closed && (
-        <View style={{ marginTop: 10 }}>
-          <SmallPrimaryGradBtn
-            title={voted ? "Đổi phiếu" : "Gửi bình chọn"}
-            loading={voting}
-            onPress={() => submitVote([...sel])}
-          />
-        </View>
-      )}
+      {/* Nút gửi cho khảo sát nhiều đáp án */}
+      {poll.multiple && !closed ? (
+        <KButton
+          title={voted ? "Đổi phiếu" : "Gửi bình chọn"}
+          size="sm"
+          loading={voting}
+          onPress={() => submitVote([...sel])}
+          style={{ alignSelf: "flex-start", marginTop: 12 }}
+        />
+      ) : null}
 
-      {voted && !closed && (
-        <Text style={styles.votedHint}>Bạn đã bình chọn</Text>
-      )}
-
-      {canManage && (
-        <View style={styles.adminRow}>
-          {!closed && (
-            <SmallLightBtn
-              title="Đóng"
-              loading={closing}
-              onPress={confirmClose}
-            />
-          )}
-          <SmallDangerGhostBtn title="Xoá" onPress={confirmDelete} />
-        </View>
-      )}
-
-      {closed && <Text style={styles.closedText}>ĐÃ KẾT THÚC</Text>}
-    </GradLightCard>
+      <Text style={{ color: K.sub, fontSize: 12.5, marginTop: 12 }}>
+        {people} lượt bình chọn · {pollStatusText(poll, closed)}
+        {voted && !closed ? " · bạn đã bình chọn" : ""}
+      </Text>
+    </KCard>
   );
-}
+});
 
-/* ---------- Main ---------- */
+/* ───────── Dòng nhập một lựa chọn trong form tạo ───────── */
+const OptionInput = React.memo(function OptionInput({
+  index,
+  value,
+  onChange,
+}: {
+  index: number;
+  value: string;
+  onChange: (i: number, v: string) => void;
+}) {
+  const { K } = useClubKit();
+  const fieldStyle = useKFieldStyle();
+  return (
+    <TextInput
+      value={value}
+      onChangeText={(t: string) => onChange(index, t)}
+      placeholder={`Lựa chọn ${index + 1}`}
+      placeholderTextColor={K.muted}
+      style={[fieldStyle, { marginBottom: 8 }]}
+    />
+  );
+});
+
+/* ───────── Main ───────── */
 export default function ClubPollsRN({
   club,
   canManage,
@@ -322,25 +238,27 @@ export default function ClubPollsRN({
   club: any;
   canManage: boolean;
 }) {
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
+  const { K } = useClubKit();
+  const fieldStyle = useKFieldStyle();
   const clubId = club?._id;
 
-  const { data, isLoading, isFetching, refetch } = useListPollsQuery(
-    { id: clubId },
-    { skip: !clubId }
-  );
-
+  const { data, refetch } = useListPollsQuery({ id: clubId }, { skip: !clubId });
   const [createPoll, { isLoading: creating }] = useCreatePollMutation();
+  const [closePoll] = useClosePollMutation();
+  const [deletePoll] = useDeletePollMutation();
 
   // ----- Tạo khảo sát -----
+  const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState<string>("");
   const [opts, setOpts] = useState<string[]>(["", ""]);
   const [multiple, setMultiple] = useState<boolean>(false);
+  const [menuPoll, setMenuPoll] = useState<any>(null);
 
   const addOption = () => setOpts((o) => [...o, ""]);
-  const changeOpt = (i: number, v: string) =>
-    setOpts((o) => o.map((x, idx) => (idx === i ? v : x)));
+  const changeOpt = useCallback(
+    (i: number, v: string) => setOpts((o) => o.map((x, idx) => (idx === i ? v : x))),
+    []
+  );
 
   const submit = async () => {
     const options = opts.map((s) => s.trim()).filter(Boolean);
@@ -358,6 +276,7 @@ export default function ClubPollsRN({
       setTitle("");
       setOpts(["", ""]);
       setMultiple(false);
+      setFormOpen(false);
       Haptics.selectionAsync();
       refetch();
     } catch (e) {
@@ -365,187 +284,112 @@ export default function ClubPollsRN({
     }
   };
 
+  const confirmClose = (poll: any) =>
+    Alert.alert("Đóng khảo sát", "Đóng khảo sát này? Sẽ không nhận thêm phiếu.", [
+      { text: "Huỷ", style: "cancel" },
+      {
+        text: "Đóng",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await closePoll({ id: clubId, pollId: poll._id }).unwrap();
+            Haptics.selectionAsync();
+            refetch();
+          } catch (e) {
+            Alert.alert("Lỗi", getApiErrMsg(e));
+          }
+        },
+      },
+    ]);
+
+  const confirmDelete = (poll: any) =>
+    Alert.alert("Xoá khảo sát", "Xoá khảo sát này? Toàn bộ phiếu sẽ bị xoá.", [
+      { text: "Huỷ", style: "cancel" },
+      {
+        text: "Xoá",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deletePoll({ id: clubId, pollId: poll._id }).unwrap();
+            Haptics.selectionAsync();
+            refetch();
+          } catch (e) {
+            Alert.alert("Lỗi", getApiErrMsg(e));
+          }
+        },
+      },
+    ]);
+
+  const onMenu = useCallback((poll: any) => setMenuPoll(poll), []);
+  const pickMenu = (fn: (p: any) => void) => {
+    const p = menuPoll;
+    setMenuPoll(null);
+    if (p) afterSheet(() => fn(p));
+  };
+
   const items = useMemo(() => data?.items || [], [data]);
+  const menuClosed = !!menuPoll?.closesAt && new Date(menuPoll.closesAt) < new Date();
+
+  // Không có khảo sát và không phải quản trị → không chiếm chỗ trong tab Thảo luận
+  if (!items.length && !canManage) return null;
 
   return (
-    <Section title="Khảo sát" subtitle={isFetching ? "Đang tải…" : undefined}>
-      {/* ====== Form tạo khảo sát (quyền quản lý) ====== */}
-      {canManage && (
-        <GradLightCard style={{ marginBottom: 10 }}>
-          <Text style={styles.title}>Tạo khảo sát</Text>
+    <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+      <KSectionTitle
+        title="Khảo sát"
+        action={canManage ? "Tạo khảo sát" : undefined}
+        onAction={canManage ? () => setFormOpen(true) : undefined}
+      />
 
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Tiêu đề khảo sát"
-            placeholderTextColor={C.muted}
-            style={styles.input}
-          />
-
-          {opts.map((v, i) => (
-            <TextInput
-              key={i}
-              value={v}
-              onChangeText={(t) => changeOpt(i, t)}
-              placeholder={`Lựa chọn #${i + 1}`}
-              placeholderTextColor={C.muted}
-              style={[styles.input, { marginTop: 8 }]}
-            />
-          ))}
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setMultiple((v) => !v)}
-            style={styles.checkRow}
-          >
-            <MaterialCommunityIcons
-              name={multiple ? "checkbox-marked" : "checkbox-blank-outline"}
-              size={20}
-              color={multiple ? sk("#667eea", "#1466F2") : C.muted}
-            />
-            <Text style={styles.checkLabel}>Cho phép chọn nhiều phương án</Text>
-          </TouchableOpacity>
-
-          <View style={styles.actionsRow}>
-            <SmallLightBtn title="Thêm lựa chọn" onPress={addOption} />
-            <SmallPrimaryGradBtn
-              title={creating ? "Đang tạo…" : "Tạo khảo sát"}
-              loading={creating}
-              onPress={submit}
-            />
-          </View>
-        </GradLightCard>
-      )}
-
-      {/* ====== Danh sách khảo sát ====== */}
       {items.map((p: any) => (
-        <PollItem
-          key={p._id}
-          clubId={clubId}
-          poll={p}
-          canManage={canManage}
-          onRefetch={refetch}
-        />
+        <PollCard key={p._id} clubId={clubId} poll={p} canManage={canManage} onRefetch={refetch} onMenu={onMenu} />
       ))}
 
-      {!isLoading && !isFetching && items.length === 0 && (
-        <EmptyState label="Chưa có khảo sát" icon="poll" />
-      )}
-    </Section>
+      {!items.length ? (
+        <Text style={{ color: K.sub, fontSize: 14, marginBottom: 12 }}>
+          Chưa có khảo sát nào. Tạo khảo sát để lấy ý kiến thành viên.
+        </Text>
+      ) : null}
+
+      {/* Menu quản trị */}
+      <KSheet visible={!!menuPoll} onClose={() => setMenuPoll(null)} title="Khảo sát">
+        {!menuClosed ? (
+          <KRow icon="lock-closed-outline" title="Đóng khảo sát" onPress={() => pickMenu(confirmClose)} />
+        ) : null}
+        <KRow icon="trash-outline" title="Xoá khảo sát" tone="red" last onPress={() => pickMenu(confirmDelete)} />
+      </KSheet>
+
+      {/* Form tạo khảo sát */}
+      <KSheet
+        visible={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="Tạo khảo sát"
+        footer={<KButton title="Tạo khảo sát" size="lg" loading={creating} onPress={submit} />}
+      >
+        <KLabel>Câu hỏi</KLabel>
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="VD: Chọn giờ tập tuần sau?"
+          placeholderTextColor={K.muted}
+          style={fieldStyle}
+        />
+        <KLabel>Các lựa chọn</KLabel>
+        {opts.map((v, i) => (
+          <OptionInput key={i} index={i} value={v} onChange={changeOpt} />
+        ))}
+        <KButton title="Thêm lựa chọn" icon="add" variant="ghost" size="sm" onPress={addOption} style={{ alignSelf: "flex-start" }} />
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16, marginBottom: 6 }}>
+          <Text style={{ flex: 1, color: K.text, fontSize: 15, fontWeight: "600" }}>Cho phép chọn nhiều phương án</Text>
+          <Switch
+            value={multiple}
+            onValueChange={setMultiple}
+            trackColor={{ false: K.field, true: K.accent }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor={K.field}
+          />
+        </View>
+      </KSheet>
+    </View>
   );
 }
-
-/* ---------- Styles ---------- */
-const mk_styles = (C: ThemeTokens) => StyleSheet.create({
-  card: {
-    borderRadius: 14,
-    overflow: "hidden",
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.border,
-    shadowColor: sk("#000", "#1B3A7A"),
-    shadowOpacity: sk(0.06, 0.1),
-    shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 10,
-    elevation: 3,
-  },
-
-  title: { color: C.text, fontWeight: "800", fontSize: 16 },
-  subMeta: { color: C.sub, marginTop: 4, fontSize: 12 },
-
-  input: {
-    marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.field,
-    color: C.text,
-  },
-
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 12,
-  },
-  checkLabel: { color: C.text2, fontWeight: "600" },
-
-  actionsRow: {
-    flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
-    marginTop: 12,
-  },
-
-  option: {
-    marginTop: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.field,
-  },
-  optionPicked: {
-    borderColor: sk("#667eea", "#1466F2"),
-    backgroundColor: C.field,
-  },
-  optionHead: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
-  optionText: { color: C.text2, fontWeight: "600", flex: 1 },
-  countText: { color: C.text3, marginTop: 4, fontSize: 12 },
-
-  votedHint: { color: C.sub, fontSize: 12, marginTop: 8 },
-
-  tag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: C.field,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  tagText: { color: C.dark ? "#8B96F0" : sk("#4E56A6", "#1466F2"), fontSize: 11, fontWeight: "700" },
-
-  adminRow: { flexDirection: "row", gap: 8, marginTop: 10, flexWrap: "wrap" },
-
-  smallBtn: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  smallBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
-
-  smallLightBtn: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.field,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  smallLightText: { color: C.text2, fontWeight: "800", fontSize: 13 },
-
-  smallDangerBtn: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.redSoft,
-    borderWidth: 1,
-    borderColor: C.redSoft,
-  },
-  smallDangerText: { color: C.redText, fontWeight: "800", fontSize: 13 },
-
-  closedText: {
-    color: C.sub,
-    fontSize: 12,
-    marginTop: 8,
-    fontWeight: "700",
-  },
-});

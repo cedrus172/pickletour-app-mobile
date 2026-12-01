@@ -1,22 +1,20 @@
-// components/clubs/ClubGalleryRN.tsx
-import React, { useState, useMemo } from "react";
+// components/clubs/ClubGalleryRN.tsx — tab "Ảnh"
+import React, { useState } from "react";
 import {
-  View,
-  TouchableOpacity,
+  ActivityIndicator,
   Alert,
-  StyleSheet,
   Modal,
-  useWindowDimensions,
   Platform,
+  StyleSheet,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
 } from "react-native";
-import { Text } from "@/components/ui/i18nText";
 import { useSelector } from "react-redux";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { Image as ExpoImage } from "expo-image";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { Section, EmptyState } from "./ui";
+import { Ionicons } from "@expo/vector-icons";
 import { normalizeUrl } from "@/utils/normalizeUri";
 import { useUploadAvatarMutation } from "@/slices/uploadApiSlice";
 import {
@@ -24,8 +22,7 @@ import {
   useAddPhotosMutation,
   useDeletePhotoMutation,
 } from "@/slices/clubsApiSlice";
-import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
-import { sk } from "@/hooks/uiVersion";
+import { KButton, KEmpty, KSectionTitle, useClubKit } from "./kit";
 
 const getApiErrMsg = (e: any) =>
   e?.data?.message ||
@@ -44,26 +41,23 @@ export default function ClubGalleryRN({
   club: any;
   canManage: boolean;
 }) {
+  const { K } = useClubKit();
   // Ô ảnh theo bề rộng hiện tại (màn rộng thêm cột) thay vì đo một lần lúc khởi động
   const { width: winW } = useWindowDimensions();
   const cols = winW >= 840 ? 6 : winW >= 600 ? 5 : COLS;
   const cell = Math.floor((Math.min(winW, 1040) - 32 - GAP * (cols - 1)) / cols);
-  const C = useThemeTokens();
-  const styles = useMemo(() => mk_styles(C), [C]);
   const clubId = club?._id;
   const isMember = !!club?._my?.isMember;
   const authUserId = useSelector((s: any) => s.auth?.userInfo?._id);
 
-  const { data, isLoading, isFetching } = useListPhotosQuery(
-    { id: clubId },
-    { skip: !clubId }
-  );
+  const { data, isLoading } = useListPhotosQuery({ id: clubId }, { skip: !clubId });
   const [uploadAvatar, { isLoading: uploading }] = useUploadAvatarMutation();
-  const [addPhotos] = useAddPhotosMutation();
+  const [addPhotos, { isLoading: adding }] = useAddPhotosMutation();
   const [deletePhoto] = useDeletePhotoMutation();
   const [preview, setPreview] = useState<string | null>(null);
 
-  const items = data?.items || [];
+  const items: any[] = data?.items || [];
+  const busy = uploading || adding;
 
   const pickAndUpload = async () => {
     if (Platform.OS !== "android") {
@@ -115,128 +109,107 @@ export default function ClubGalleryRN({
     ]);
 
   return (
-    <Section title="Thư viện ảnh" subtitle={isFetching ? "Đang tải…" : undefined}>
-      {isMember && (
-        <TouchableOpacity
-          style={styles.addBtn}
-          onPress={pickAndUpload}
-          disabled={uploading}
-        >
-          <LinearGradient
-            colors={sk<[string, string]>(["#667eea", "#764ba2"], ["#2F8BFF", "#1466F2"])}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
-          <MaterialCommunityIcons name="image-plus" size={16} color="#fff" />
-          <Text style={styles.addBtnText}>
-            {uploading ? "Đang tải…" : "Thêm ảnh"}
-          </Text>
-        </TouchableOpacity>
-      )}
+    <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+      <KSectionTitle title="Thư viện ảnh" count={items.length || undefined} />
 
-      {!isLoading && items.length === 0 ? (
-        <EmptyState label="Chưa có ảnh nào" icon="image-multiple-outline" />
+      {isMember ? (
+        <KButton
+          title={busy ? "Đang tải ảnh lên…" : "Thêm ảnh"}
+          icon="images-outline"
+          variant="outline"
+          disabled={busy}
+          onPress={pickAndUpload}
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
+
+      {isLoading ? (
+        <ActivityIndicator color={K.accent} style={{ marginVertical: 24 }} />
+      ) : items.length === 0 ? (
+        <KEmpty
+          icon="images-outline"
+          title="Chưa có ảnh nào"
+          subtitle={isMember ? "Thêm ảnh buổi tập, giải đấu của CLB" : undefined}
+        />
       ) : (
         <View style={styles.grid}>
           {items.map((p: any) => {
-            const canDel =
-              String(p.uploadedBy?._id) === String(authUserId) || canManage;
+            const canDel = String(p.uploadedBy?._id) === String(authUserId) || canManage;
             return (
               <View key={p._id} style={{ width: cell, height: cell }}>
                 <TouchableOpacity
                   activeOpacity={0.9}
                   onPress={() => setPreview(p.url)}
-                  style={{ flex: 1 }}
+                  style={[styles.thumbWrap, { backgroundColor: K.cardAlt }]}
                 >
                   <ExpoImage
                     source={{ uri: normalizeUrl(p.url) }}
-                    style={styles.thumb}
+                    style={StyleSheet.absoluteFill}
                     contentFit="cover"
+                    transition={150}
                   />
                 </TouchableOpacity>
-                {canDel && (
-                  <TouchableOpacity
-                    style={styles.delBtn}
-                    onPress={() => remove(p)}
-                  >
-                    <MaterialCommunityIcons name="close" size={13} color="#fff" />
+                {canDel ? (
+                  <TouchableOpacity style={styles.delBtn} onPress={() => remove(p)} hitSlop={6}>
+                    <Ionicons name="close" size={14} color="#fff" />
                   </TouchableOpacity>
-                )}
+                ) : null}
               </View>
             );
           })}
         </View>
       )}
 
-      <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
+      <Modal
+        visible={!!preview}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setPreview(null)}
+      >
         <View style={styles.lightbox}>
-          <TouchableOpacity style={styles.lightboxClose} onPress={() => setPreview(null)}>
-            <MaterialCommunityIcons name="close" size={26} color="#fff" />
+          {preview ? (
+            <ExpoImage source={{ uri: normalizeUrl(preview) }} style={styles.lightboxImg} contentFit="contain" />
+          ) : null}
+          <TouchableOpacity style={styles.lightboxClose} onPress={() => setPreview(null)} hitSlop={12}>
+            <Ionicons name="close" size={26} color="#fff" />
           </TouchableOpacity>
-          {!!preview && (
-            <ExpoImage
-              source={{ uri: normalizeUrl(preview) }}
-              style={styles.lightboxImg}
-              contentFit="contain"
-            />
-          )}
         </View>
       </Modal>
-    </Section>
+    </View>
   );
 }
 
-const mk_styles = (C: ThemeTokens) => StyleSheet.create({
-  addBtn: {
-    flexDirection: "row",
-    gap: 6,
-    alignSelf: "flex-start",
-    height: 40,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    marginBottom: 12,
-  },
-  addBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
+const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
-  thumb: {
-    width: "100%",
-    height: "100%",
-    borderRadius: 10,
-    backgroundColor: C.field,
-  },
+  thumbWrap: { flex: 1, borderRadius: 12, overflow: "hidden" },
   delBtn: {
     position: "absolute",
-    top: 4,
-    right: 4,
+    top: 5,
+    right: 5,
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     alignItems: "center",
     justifyContent: "center",
   },
   lightbox: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.92)",
+    backgroundColor: "rgba(0,0,0,0.94)",
     alignItems: "center",
     justifyContent: "center",
   },
+  lightboxImg: { width: "100%", height: "82%" },
   lightboxClose: {
     position: "absolute",
-    top: 44,
-    right: 20,
-    zIndex: 2,
+    top: 54,
+    right: 18,
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "rgba(255,255,255,0.16)",
     alignItems: "center",
     justifyContent: "center",
   },
-  lightboxImg: { width: "94%", height: "80%" },
 });

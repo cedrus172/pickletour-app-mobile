@@ -1,105 +1,101 @@
-import React from "react";
-import {
-  View,
-  ActivityIndicator,
-  TouchableOpacity,
-} from "react-native";
+// components/clubs/JoinRequestsSheetRN.tsx — danh sách yêu cầu tham gia (dùng trong bảng trượt và màn Quản lý CLB)
+import React, { useCallback, useState } from "react";
+import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import { Text } from "@/components/ui/i18nText";
-import { Image } from "expo-image";
-import { GlassCard, EmptyState, SecondaryBtn } from "./ui";
-import {
-  useListJoinRequestsQuery,
-  useAcceptJoinMutation,
-  useRejectJoinMutation,
-} from "@/slices/clubsApiSlice";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { normalizeUrl } from "@/utils/normalizeUri";
-import { useThemeTokens } from "@/hooks/useThemeTokens";
-import { sk } from "@/hooks/uiVersion";
+import { useAcceptJoinMutation, useListJoinRequestsQuery, useRejectJoinMutation } from "@/slices/clubsApiSlice";
+import { KAvatar, KButton, useClubKit } from "./kit";
+
+const RequestRow = React.memo(function RequestRow({
+  r,
+  last,
+  busy,
+  onAccept,
+  onReject,
+}: {
+  r: any;
+  last: boolean;
+  busy: boolean;
+  onAccept: (r: any) => void;
+  onReject: (r: any) => void;
+}) {
+  const { K } = useClubKit();
+  const u = r?.user || {};
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 11, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: K.line }}>
+      <KAvatar uri={u.avatar} name={u.nickname || u.fullName} size={44} />
+      <View style={{ flex: 1, marginHorizontal: 11 }}>
+        <Text numberOfLines={1} style={{ color: K.text, fontSize: 15, fontWeight: "800" }}>
+          {u.nickname || u.fullName || u.email || "Người dùng"}
+        </Text>
+        {r.message || (u.fullName && u.nickname) ? (
+          <Text numberOfLines={2} style={{ color: K.sub, fontSize: 12.5, marginTop: 1 }}>
+            {r.message || u.fullName}
+          </Text>
+        ) : null}
+      </View>
+      <KButton title="Duyệt" size="sm" loading={busy} onPress={() => onAccept(r)} />
+      <KButton title="Từ chối" size="sm" variant="outline" disabled={busy} onPress={() => onReject(r)} style={{ marginLeft: 7 }} />
+    </View>
+  );
+});
 
 export default function JoinRequestsSheetRN({
   clubId,
+  limit,
   onClose,
 }: {
   clubId: string;
-  onClose: () => void;
+  /** Chỉ hiện N yêu cầu đầu (màn Quản lý CLB) */
+  limit?: number;
+  onClose?: () => void;
 }) {
-  const C = useThemeTokens();
-  const { data, isFetching, refetch } = useListJoinRequestsQuery(
-    { id: clubId, params: { status: "pending" } },
-    { skip: !clubId }
-  );
+  const { K } = useClubKit();
+  const { data, isLoading, refetch } = useListJoinRequestsQuery({ id: clubId, params: { status: "pending" } }, { skip: !clubId });
   const [accept] = useAcceptJoinMutation();
   const [reject] = useRejectJoinMutation();
+  const [busyId, setBusyId] = useState<string | null>(null);
 
+  const run = useCallback(
+    async (r: any, kind: "accept" | "reject") => {
+      try {
+        setBusyId(String(r._id));
+        if (kind === "accept") await accept({ id: clubId, reqId: r._id }).unwrap();
+        else await reject({ id: clubId, reqId: r._id }).unwrap();
+        Haptics.selectionAsync();
+        refetch();
+      } catch (e: any) {
+        Alert.alert("Lỗi", e?.data?.message || "Không thực hiện được.");
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [accept, reject, clubId, refetch],
+  );
+  const onAccept = useCallback((r: any) => run(r, "accept"), [run]);
+  const onReject = useCallback((r: any) => run(r, "reject"), [run]);
+
+  const all: any[] = data?.items || [];
+  const items = limit ? all.slice(0, limit) : all;
+
+  if (isLoading) {
+    return (
+      <View style={{ paddingVertical: 24 }}>
+        <ActivityIndicator color={K.accent} />
+      </View>
+    );
+  }
+  if (!items.length) {
+    return <Text style={{ color: K.sub, fontSize: 13.5, paddingVertical: 18, textAlign: "center" }}>Không có yêu cầu nào đang chờ.</Text>;
+  }
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-      <Text style={{ color: C.text, fontWeight: "800", fontSize: 16 }}>
-        Yêu cầu gia nhập
-      </Text>
-      {isFetching && (
-        <View style={{ paddingVertical: 12 }}>
-          <ActivityIndicator color={C.accent} />
-        </View>
-      )}
-      {(data?.items || []).map((r: any) => (
-        <GlassCard key={r._id} style={{ marginTop: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Image
-              source={{ uri: normalizeUrl(r.user?.avatar) }}
-              style={{ width: 40, height: 40, borderRadius: 20 }}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: sk("#dbeafe", "#0B1B3A"), fontWeight: "600" }}>
-                {r.user?.fullName || r.user?.nickname || r.user?.email}
-              </Text>
-              {!!r.message && (
-                <Text style={{ color: sk("#9fb4d3", "#5F6F8A"), marginTop: 2 }}>
-                  {r.message}
-                </Text>
-              )}
-            </View>
-            <TouchableOpacity
-              onPress={async () => {
-                await accept({ id: clubId, reqId: r._id }).unwrap();
-                refetch();
-              }}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: sk("#34d399", "#16A34A"),
-              }}
-            >
-              <MaterialCommunityIcons name="check" size={18} color={sk("#0b1220", "#FFFFFF")} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={async () => {
-                await reject({ id: clubId, reqId: r._id }).unwrap();
-                refetch();
-              }}
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: sk("#f87171", "#DC2626"),
-              }}
-            >
-              <MaterialCommunityIcons name="close" size={18} color={sk("#0b1220", "#FFFFFF")} />
-            </TouchableOpacity>
-          </View>
-        </GlassCard>
+    <View>
+      {items.map((r, i) => (
+        <RequestRow key={String(r._id)} r={r} last={i === items.length - 1} busy={busyId === String(r._id)} onAccept={onAccept} onReject={onReject} />
       ))}
-      {!isFetching && (!data?.items || data.items.length === 0) && (
-        <EmptyState label="Không có yêu cầu nào" icon="account-off-outline" />
-      )}
-      <View style={{ height: 12 }} />
-      <SecondaryBtn title="Đóng" onPress={onClose} />
-      <View style={{ height: 8 }} />
+      {limit && all.length > limit ? (
+        <Text style={{ color: K.sub, fontSize: 12.5, textAlign: "center", paddingTop: 8 }}>và {all.length - limit} yêu cầu khác</Text>
+      ) : null}
     </View>
   );
 }

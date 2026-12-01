@@ -73,7 +73,12 @@ function normalizeBrowserPath(rawPath: string) {
   }
 
   if (segments[0] === "clubs" && segments[1]) {
-    return `/clubs/${segments[1]}`;
+    // Giữ màn con (hoá đơn từ sân, quản lý) và tham số tab / mã mời của liên kết CLB
+    const sub = segments[2] === "bills" || segments[2] === "manage" ? `/${segments[2]}` : "";
+    // Tách tham số bằng tay: URL.searchParams của React Native không đọc được ở đây
+    const rawQuery = (path.split("#")[0].split("?")[1] || "").split("&");
+    const q = rawQuery.filter((pair) => /^(tab|invite)=[^=]+$/.test(pair)).join("&");
+    return `/clubs/${segments[1]}${sub}${q ? `?${q}` : ""}`;
   }
 
   if (segments[0] === "clubs") {
@@ -256,7 +261,13 @@ function createResolutionFromPath(path: string): NavigationResolution {
     return { internalPath: null, externalUrl: path };
   }
 
-  return { internalPath: normalizeAppRoutePath(path), externalUrl: null };
+  let internalPath = normalizeAppRoutePath(path);
+  // Liên kết CLB cần giữ ?tab= / ?invite= (mã mời); bước chuẩn hoá ở trên làm rơi tham số trên máy thật
+  const clubQuery = /^\/clubs\/[^/?#]+/.test(path) ? path.split("#")[0].split("?")[1] : "";
+  if (clubQuery && internalPath && !internalPath.includes("?")) {
+    internalPath = `${internalPath}?${clubQuery}`;
+  }
+  return { internalPath, externalUrl: null };
 }
 
 function normalizeExpoDevLink(rawValue: string) {

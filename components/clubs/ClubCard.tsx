@@ -1,327 +1,108 @@
+// components/clubs/ClubCard.tsx — thẻ CLB ở danh sách (mẫu docs/mockups/clb-1-danh-sach.png)
 import React from "react";
-import { View, StyleSheet, TouchableOpacity } from "react-native";
-import { Text } from "@/components/ui/i18nText";
-import { LinearGradient } from "expo-linear-gradient";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import Animated, { FadeIn } from "react-native-reanimated";
-import { Chip } from "@/components/ui/Chip";
-import type { Club } from "@/types/club.types";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Image as ExpoImage } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { Text } from "@/components/ui/i18nText";
 import { normalizeUrl } from "@/utils/normalizeUri";
-import { sk } from "@/hooks/uiVersion";
-// 1. Import Theme Hook
+import type { Club } from "@/types/club.types";
+import { KAvatar, KAvatarStack, KButton, KTag, RADIUS, useClubKit } from "./kit";
 
 interface ClubCardProps {
   club: Club;
   onPress: () => void;
+  /** Người xem đã là thành viên CLB này */
+  joined?: boolean;
 }
 
-export default function ClubCard({ club, onPress }: ClubCardProps) {
-  const colors = {
-    cardBg: sk("#0b2842", "#FFFFFF"),
-    textPrimary: sk("#fff", "#0B1B3A"),
-    textSecondary: sk("#b0c5dc", "#5F6F8A"),
-    textTertiary: sk("#d2e6f7", "#243450"),
-    badgeBg: sk("#123b57", "rgba(20,102,242,0.10)"),
-    avatarBorder: sk("#0b2842", "#FFFFFF"),
-  };
+export function clubLocationText(club: any) {
+  return String(club?.address || [club?.city, club?.province].filter(Boolean).join(", ") || "").trim();
+}
+export function clubSportLabel(club: any) {
+  const s = String(club?.sportTypes?.[0] || "pickleball");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
-  const cover =
-    club.coverUrl || club.logoUrl || "https://via.placeholder.com/400x200";
-  const logo = club.logoUrl || "https://via.placeholder.com/80";
-  const memberCount = club.stats?.memberCount || 0;
+function ClubCardBase({ club, onPress, joined }: ClubCardProps) {
+  const { K } = useClubKit();
+  const c: any = club;
+  const memberCount = c?.stats?.memberCount || 0;
+  const loc = clubLocationText(c);
+  const preview: { avatar?: string; name?: string }[] = Array.isArray(c?.memberPreview) ? c.memberPreview : [];
 
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.9}>
-      <Animated.View
-        entering={FadeIn.duration(300)}
-        style={[styles.card, { backgroundColor: colors.cardBg }]} // Áp dụng màu nền dynamic
-      >
-        {/* Cover Image with Gradient Overlay */}
-        <View style={styles.coverContainer}>
-          <ExpoImage
-            source={{ uri: normalizeUrl(cover) }}
-            style={styles.cover}
-            contentFit="cover"
-            transition={200}
-            cachePolicy="memory-disk"
-            recyclingKey={`cover-${cover}`}
-          />
-          <LinearGradient
-            colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.4)"]}
-            style={styles.coverGradient}
-          />
-
-          {/* Verified Badge */}
-          {club.isVerified && (
-            <View style={styles.verifiedBadge}>
-              <MaterialCommunityIcons
-                name="check-decagram"
-                size={20}
-                color="#fff"
-              />
-            </View>
-          )}
-        </View>
-
-        {/* Content */}
-        <View style={styles.content}>
-          {/* Logo Avatar */}
-          <View style={styles.avatarContainer}>
-            <ExpoImage
-              source={{ uri: normalizeUrl(logo) }}
-              style={[
-                styles.avatar,
-                {
-                  backgroundColor: colors.cardBg, // Nền avatar trùng nền card
-                  borderColor: colors.avatarBorder, // Viền avatar trùng nền card
-                },
-              ]}
-              contentFit="cover"
-              transition={150}
-              cachePolicy="memory-disk"
-              recyclingKey={`logo-${logo}`}
-            />
-            {club.isVerified && (
-              <View
-                style={[
-                  styles.avatarBadge,
-                  { backgroundColor: colors.avatarBorder }, // Nền badge trùng nền card
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name="check-circle"
-                  size={18}
-                  color="#4CAF50"
-                />
-              </View>
-            )}
+    <TouchableOpacity activeOpacity={0.9} onPress={onPress} style={[styles.card, { backgroundColor: K.card, borderColor: K.border }]}>
+      <View style={[styles.cover, { backgroundColor: K.cardAlt }]}>
+        {c.coverUrl || c.logoUrl ? (
+          <ExpoImage source={{ uri: normalizeUrl(c.coverUrl || c.logoUrl) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+            <Ionicons name="people" size={42} color={K.muted} />
           </View>
+        )}
+        {c.coverUrl || c.logoUrl ? <LinearGradient colors={["rgba(2,11,28,0)", "rgba(2,11,28,0.5)"]} style={StyleSheet.absoluteFill} /> : null}
+        {c.recruiting ? <KTag label="Đang tuyển" tone="volt" solid style={{ position: "absolute", top: 12, right: 12 }} /> : null}
+      </View>
 
-          {/* Club Info */}
-          <View style={styles.info}>
-            <Text
-              style={[styles.clubName, { color: colors.textPrimary }]}
-              numberOfLines={1}
-            >
-              {club.name}
+      <View style={styles.body}>
+        <KAvatar uri={c.logoUrl} name={c.name} size={64} ring={K.card} style={styles.logo} />
+        <View style={{ marginLeft: 76 }}>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Text numberOfLines={1} style={{ color: K.text, fontSize: 18, fontWeight: "800", flexShrink: 1 }}>
+              {c.name}
             </Text>
-
-            {/* Location */}
-            {(club.province || club.city) && (
-              <View style={styles.locationRow}>
-                <MaterialCommunityIcons
-                  name="map-marker"
-                  size={14}
-                  color={colors.textSecondary}
-                />
-                <Text
-                  style={[styles.location, { color: colors.textSecondary }]}
-                  numberOfLines={1}
-                >
-                  {club.city ? `${club.city}, ` : ""}
-                  {club.province || ""}
-                </Text>
-              </View>
-            )}
-
-            {/* Sport Types */}
-            {club.sportTypes && club.sportTypes.length > 0 && (
-              <View style={styles.sportsContainer}>
-                {club.sportTypes.slice(0, 2).map((sport) => (
-                  <Chip
-                    key={sport}
-                    label={sport}
-                    style={styles.sportChip}
-                    // Nếu Chip component hỗ trợ prop theme/color thì truyền vào đây
-                    // Ví dụ: textColor={colors.textSecondary}
-                  />
-                ))}
-                {club.sportTypes.length > 2 && (
-                  <Text
-                    style={[styles.moreSports, { color: colors.textSecondary }]}
-                  >
-                    +{club.sportTypes.length - 2}
-                  </Text>
-                )}
-              </View>
-            )}
-
-            {/* Stats */}
-            <View style={styles.statsRow}>
-              <View style={styles.stat}>
-                <MaterialCommunityIcons
-                  name="account-group"
-                  size={16}
-                  color={sk("#0bd2ec", "#1466F2")}
-                />
-                <Text style={[styles.statText, { color: colors.textTertiary }]}>
-                  {memberCount} thành viên
-                </Text>
-              </View>
-
-              {club.shortCode && (
-                <View
-                  style={[
-                    styles.shortCodeBadge,
-                    { backgroundColor: colors.badgeBg },
-                  ]}
-                >
-                  <Text style={styles.shortCodeText}>{club.shortCode}</Text>
-                </View>
-              )}
-            </View>
+            {c.isVerified ? <Ionicons name="checkmark-circle" size={17} color={K.accent} style={{ marginLeft: 5 }} /> : null}
           </View>
+          {loc ? (
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 3 }}>
+              <Ionicons name="location-outline" size={13} color={K.sub} style={{ marginRight: 4 }} />
+              <Text numberOfLines={1} style={{ color: K.sub, fontSize: 12.5, flexShrink: 1 }}>
+                {loc}
+              </Text>
+            </View>
+          ) : null}
+          <KTag label={clubSportLabel(c)} style={{ marginTop: 7 }} />
         </View>
 
-        {/* Bottom Gradient Accent */}
-        <LinearGradient
-          colors={sk<[string, string]>(
-            ["rgba(102, 126, 234, 0)", "rgba(102, 126, 234, 0.1)"],
-            ["rgba(20,102,242,0)", "rgba(20,102,242,0.08)"]
+        <View style={styles.footer}>
+          <KAvatarStack users={preview} max={4} size={26} />
+          <Text style={{ color: K.text2, fontSize: 13.5, marginLeft: preview.length ? 8 : 0, flex: 1 }}>
+            <Text style={{ fontWeight: "800", color: K.text }}>{memberCount}</Text> thành viên
+          </Text>
+          {joined ? (
+            <View style={[styles.joined, { borderColor: K.line }]}>
+              <Ionicons name="checkmark-circle-outline" size={15} color={K.text2} />
+              <Text style={{ color: K.text2, fontSize: 13, fontWeight: "700", marginLeft: 5 }}>Đã tham gia</Text>
+            </View>
+          ) : (
+            <KButton title="Tham gia" size="sm" onPress={onPress} />
           )}
-          style={styles.bottomAccent}
-        />
-      </Animated.View>
+        </View>
+      </View>
     </TouchableOpacity>
   );
 }
 
+export default React.memo(ClubCardBase);
+
 const styles = StyleSheet.create({
   card: {
-    width: "100%",
-    // backgroundColor: handle inline
-    borderRadius: 20,
-    marginBottom: 16,
+    borderRadius: RADIUS.card,
+    borderWidth: StyleSheet.hairlineWidth * 2,
     overflow: "hidden",
-    elevation: sk(4, 3),
-    shadowColor: sk("#000", "#1B3A7A"),
-    shadowOffset: { width: 0, height: sk(2, 5) },
-    shadowOpacity: 0.1,
-    shadowRadius: sk(8, 14),
-    ...sk({}, { borderWidth: 1, borderColor: "rgba(16,42,92,0.08)" }),
+    marginBottom: 16,
   },
-  coverContainer: {
-    width: "100%",
-    height: 140,
-    backgroundColor: sk("#e0e0e0", "#E9F0FA"),
-  },
-  cover: {
-    width: "100%",
-    height: "100%",
-  },
-  coverGradient: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 80,
-  },
-  verifiedBadge: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    backgroundColor: "rgba(76, 175, 80, 0.9)",
-    borderRadius: 15,
-    width: 30,
-    height: 30,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  content: {
-    padding: 16,
-    paddingTop: 40,
-  },
-  avatarContainer: {
-    position: "absolute",
-    top: -32,
-    left: 16,
-  },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    // backgroundColor & borderColor: handle inline
-    borderWidth: 3,
-    elevation: 3,
-  },
-  avatarBadge: {
-    position: "absolute",
-    right: -2,
-    bottom: -2,
-    // backgroundColor: handle inline
-    borderRadius: 10,
-    width: 20,
-    height: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  info: {
-    gap: 8,
-  },
-  clubName: {
-    fontSize: 18,
-    fontWeight: "bold",
-    // color: handle inline
-  },
-  locationRow: {
+  cover: { height: 150 },
+  body: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 14 },
+  logo: { position: "absolute", left: 14, top: -30 },
+  footer: { flexDirection: "row", alignItems: "center", marginTop: 14 },
+  joined: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-  },
-  location: {
-    fontSize: 13,
-    // color: handle inline
-    flex: 1,
-  },
-  sportsContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexWrap: "wrap",
-  },
-  sportChip: {
-    height: 24,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  moreSports: {
-    fontSize: 11,
-    // color: handle inline
-    fontWeight: "600",
-  },
-  statsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 4,
-  },
-  stat: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  statText: {
-    fontSize: 13,
-    // color: handle inline
-    fontWeight: "500",
-  },
-  shortCodeBadge: {
-    // backgroundColor: handle inline
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  shortCodeText: {
-    fontSize: 11,
-    color: sk("#667eea", "#1466F2"),
-    fontWeight: "600",
-  },
-  bottomAccent: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 4,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
   },
 });

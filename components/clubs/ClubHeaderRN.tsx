@@ -1,251 +1,125 @@
-// components/clubs/ClubHeaderRN.tsx
-import React, { useMemo } from "react";
-import {
-  View,
-  StyleSheet,
-  StyleProp,
-  ViewStyle,
-} from "react-native";
-import { Text } from "@/components/ui/i18nText";
-import { Image } from "expo-image";
+// components/clubs/ClubHeaderRN.tsx — phần đầu trang chi tiết CLB (mẫu docs/mockups/clb-2-chi-tiet.png)
+import React, { useState } from "react";
+import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Image as ExpoImage } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme } from "@react-navigation/native"; // Import useTheme
+import { Text } from "@/components/ui/i18nText";
 import { normalizeUrl } from "@/utils/normalizeUri";
-import { sk } from "@/hooks/uiVersion";
+import { KAvatar, KIconButton, KStat, KTag, useClubKit } from "./kit";
+import { clubLocationText } from "./ClubCard";
 
-const VI = {
-  visibility: { public: "Công khai", private: "Riêng tư", hidden: "Ẩn" },
-  joinPolicy: {
-    open: "Mở tự do",
-    approval: "Duyệt trước",
-    invite_only: "Chỉ mời",
-  },
+const VIS_LABEL: Record<string, string> = { public: "Công khai", private: "Riêng tư", hidden: "Ẩn" };
+const JOIN_LABEL: Record<string, string> = {
+  open: "Tự do tham gia",
+  approval: "Duyệt trước khi tham gia",
+  invite_only: "Chỉ theo lời mời",
 };
 
-// Component Pill nhận thêm prop màu sắc dynamic
-function SoftPill({
-  text,
-  style,
-  colors,
+export default function ClubHeaderRN({
+  club,
+  my,
+  stats,
+  onBack,
+  onShare,
+  onMore,
 }: {
-  text: string;
-  style?: StyleProp<ViewStyle>;
-  colors: { bg: string; border: string; text: string };
+  club: any;
+  my?: any;
+  stats?: { value: string | number; label: string }[];
+  onBack?: () => void;
+  onShare?: () => void;
+  onMore?: () => void;
 }) {
-  return (
-    <View
-      style={[
-        styles.pill,
-        {
-          backgroundColor: colors.bg,
-          borderColor: colors.border,
-        },
-        style,
-      ]}
-    >
-      <Text style={[styles.pillText, { color: colors.text }]} numberOfLines={1}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-export default function ClubHeaderRN({ club }: { club: any }) {
-  // 1. Lấy theme hiện tại
-  const theme = useTheme();
-  const isDark = theme.dark;
-
-  // 2. Định nghĩa màu sắc dựa trên theme
-  // Dùng useMemo để không phải tính lại mỗi lần render nếu theme không đổi
-  const dynamicColors = useMemo(() => {
-    return {
-      pill: {
-        bg: isDark ? "rgba(30, 41, 59, 0.85)" : sk("rgba(255, 255, 255, 0.9)", "#F5F8FD"),
-        border: isDark ? "rgba(255,255,255,0.15)" : sk("#E6E8F5", "rgba(16,42,92,0.10)"),
-        text: isDark ? "#E2E8F0" : sk("#41466A", "#243450"),
-      },
-      placeholder: {
-        bg: isDark ? "#1E293B" : sk("#F3F4F6", "#EEF3FA"), // Màu nền chỗ logo fallback
-        icon: isDark ? "#A78BFA" : sk("#764ba2", "#1466F2"), // Màu icon logo fallback
-      },
-    };
-  }, [isDark]);
-
-  const hasCover = !!club?.coverUrl;
-  const hasLogo = !!club?.logoUrl;
+  const { K } = useClubKit();
+  const [expanded, setExpanded] = useState(false);
+  const loc = clubLocationText(club);
+  const meta = [VIS_LABEL[club?.visibility] || "Công khai", JOIN_LABEL[club?.joinPolicy] || ""].filter(Boolean).join(" · ");
+  const cover = club?.coverUrl || "";
+  const bgClear = /^#[0-9a-f]{6}$/i.test(K.bg) ? `${K.bg}00` : "transparent";
 
   return (
-    <View style={styles.wrap}>
-      {/* --- COVER --- */}
-      {hasCover ? (
-        <Image
-          source={{ uri: normalizeUrl(club.coverUrl) }}
-          style={styles.cover}
-          contentFit="cover"
-        />
-      ) : (
-        <View style={[styles.cover, styles.coverPlaceholder]}>
-          <Ionicons
-            name="images-outline"
-            size={64}
-            color={sk("rgba(255,255,255,0.25)", "rgba(20,102,242,0.28)")}
-          />
+    <View>
+      <View style={[styles.cover, { backgroundColor: K.cardAlt }]}>
+        {cover ? (
+          <ExpoImage source={{ uri: normalizeUrl(cover) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        ) : (
+          <LinearGradient colors={[K.cardAlt, K.card]} style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
+            <Ionicons name="people" size={64} color={K.muted} />
+          </LinearGradient>
+        )}
+        {/* phần dưới ảnh bìa tan vào nền trang; "trong suốt" phải cùng tông với nền kẻo ra dải xám */}
+        <LinearGradient colors={[bgClear, bgClear, K.bg]} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
+        {cover ? <LinearGradient colors={["rgba(2,11,28,0.4)", "rgba(2,11,28,0)"]} style={styles.topShade} /> : null}
+        <View style={styles.topBar}>
+          {onBack ? <KIconButton icon="chevron-back" onPress={onBack} /> : <View />}
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            {onShare ? <KIconButton icon="share-outline" onPress={onShare} /> : null}
+            {onMore ? <KIconButton icon="ellipsis-horizontal" onPress={onMore} /> : null}
+          </View>
         </View>
-      )}
+      </View>
 
-      {/* Overlay Gradient: Giữ nguyên vì nó tạo nền cho Text trắng */}
-      <View style={styles.info}>
-        {/* --- LOGO / AVATAR --- */}
-        <View
-          style={[
-            styles.avatarWrap,
-            // Dark mode thì viền tối hơn chút hoặc giữ trắng cho nổi trên nền gradient
-            {
-              backgroundColor: dynamicColors.placeholder.bg,
-              borderColor: sk("rgba(255,255,255,0.8)", "#FFFFFF"),
-            },
-          ]}
-        >
-          {hasLogo ? (
-            <Image
-              source={{ uri: normalizeUrl(club.logoUrl) }}
-              style={styles.avatar}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.avatarPlaceholder,
-                { backgroundColor: dynamicColors.placeholder.bg },
-              ]}
-            >
-              <Ionicons
-                name="shield-outline"
-                size={40}
-                color={dynamicColors.placeholder.icon}
-              />
+      <View style={{ paddingHorizontal: 16, marginTop: -46 }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+          <KAvatar uri={club?.logoUrl} name={club?.name} size={92} ring={K.accent} />
+          <View style={{ flex: 1, marginLeft: 14, paddingBottom: 2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text numberOfLines={2} style={{ color: K.text, fontSize: 23, fontWeight: "900", flexShrink: 1 }}>
+                {club?.name}
+              </Text>
+              {club?.isVerified ? <Ionicons name="checkmark-circle" size={20} color={K.accent} style={{ marginLeft: 6 }} /> : null}
             </View>
-          )}
+            <Text numberOfLines={1} style={{ color: K.sub, fontSize: 13, marginTop: 3 }}>
+              {meta}
+            </Text>
+          </View>
         </View>
 
-        {/* Text Name & Desc giữ màu trắng vì nằm trên Gradient */}
-        <Text style={styles.name} numberOfLines={2}>
-          {club?.name}
-        </Text>
-
-        {!!(club?.city || club?.province) && (
-          <Text style={styles.location} numberOfLines={2}>
-            {[club?.city, club?.province].filter(Boolean).join(", ")}
-          </Text>
-        )}
-        {typeof club?.stats?.memberCount === "number" && (
-          <Text style={styles.location}>{club.stats.memberCount} thành viên</Text>
-        )}
-
-        <View style={styles.badges}>
-          {club?.shortCode ? (
-            <SoftPill
-              text={`Mã: ${club.shortCode}`}
-              colors={dynamicColors.pill}
-            />
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+          {my?.isMember ? <KTag label="Đã tham gia" icon="checkmark" /> : null}
+          {!my?.isMember && my?.pendingRequest ? <KTag label="Đã gửi yêu cầu" tone="muted" icon="time-outline" /> : null}
+          {!my?.isMember && my?.invite ? <KTag label="Bạn được mời vào CLB" tone="volt" icon="mail-outline" /> : null}
+          {club?.recruiting ? <KTag label="Đang tuyển thành viên" tone="volt" solid /> : null}
+          {loc ? (
+            <View style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}>
+              <Ionicons name="location-outline" size={14} color={K.sub} style={{ marginRight: 4 }} />
+              <Text numberOfLines={1} style={{ color: K.sub, fontSize: 13, flexShrink: 1 }}>
+                {loc}
+              </Text>
+            </View>
           ) : null}
-          <SoftPill
-            text={VI.visibility[club?.visibility] || "—"}
-            colors={dynamicColors.pill}
-          />
-          <SoftPill
-            text={`Tham gia: ${VI.joinPolicy[club?.joinPolicy] || "—"}`}
-            colors={dynamicColors.pill}
-          />
         </View>
 
-        {!!club?.description && (
-          <Text style={styles.desc} numberOfLines={3}>
-            {club.description}
-          </Text>
-        )}
+        {club?.description ? (
+          <TouchableOpacity activeOpacity={0.8} onPress={() => setExpanded((v) => !v)}>
+            <Text numberOfLines={expanded ? undefined : 2} style={{ color: K.text2, fontSize: 14, lineHeight: 20, marginTop: 10 }}>
+              {club.description}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {stats?.length ? (
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+            {stats.map((s) => (
+              <KStat key={s.label} value={s.value} label={s.label} />
+            ))}
+          </View>
+        ) : null}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { borderRadius: 20, overflow: "hidden", margin: 16, backgroundColor: sk("#061a30", "#FFFFFF"), ...sk({}, { borderWidth: 1, borderColor: "rgba(16,42,92,0.08)", shadowColor: "#1B3A7A", shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 }) },
-
-  cover: { width: "100%", height: 220 },
-  coverPlaceholder: {
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: sk("transparent", "#E9F0FA"),
-  },
-
-  info: {
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    alignItems: "flex-start",
-  },
-
-  avatarWrap: {
-    width: 92,
-    height: 92,
-    marginTop: -40,
-    borderRadius: 46,
-    overflow: "hidden",
-    borderWidth: 2,
-    marginBottom: 8,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  avatar: { width: "100%", height: "100%" },
-  avatarPlaceholder: {
-    width: "100%",
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-
-  name: {
-    color: sk("#FFFFFF", "#0B1B3A"),
-    fontSize: 20,
-    fontWeight: "800",
-    textAlign: "left",
-    textShadowColor: "rgba(0, 0, 0, 0.1)",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
-  },
-  location: { color: sk("#b0c5dc", "#5F6F8A"), marginTop: 6, fontSize: 13 },
-
-  badges: {
+  cover: { height: 210, overflow: "hidden" },
+  topShade: { position: "absolute", left: 0, right: 0, top: 0, height: 90 },
+  topBar: {
+    position: "absolute",
+    top: 10,
+    left: 14,
+    right: 14,
     flexDirection: "row",
-    gap: 8,
-    flexWrap: "wrap",
-    justifyContent: "flex-start",
-    marginTop: 6,
-  },
-
-  pill: {
-    paddingHorizontal: 10,
-    height: 28,
-    borderRadius: 999,
-    justifyContent: "center",
-    alignItems: "center",
-    minWidth: 64,
-    borderWidth: 1,
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  pillText: {
-    fontWeight: "700",
-    fontSize: 12,
-  },
-
-  desc: {
-    color: sk("#f1f6ff", "#243450"),
-    marginTop: 6,
-    textAlign: "left",
-    opacity: 0.9,
+    justifyContent: "space-between",
   },
 });
