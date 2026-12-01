@@ -351,6 +351,12 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
           if (uri) onPreview?.(uri);
           else setOpen((value) => !value);
         }}
+        // Có mã nhóm → chạm tên giải mở trang nhóm giải (thống kê mọi nội dung).
+        onPressTitle={
+          items.find((x) => x?.eventSlug)?.eventSlug
+            ? () => router.push(`/tournament/${items.find((x) => x?.eventSlug).eventSlug}` as any)
+            : undefined
+        }
       />
       <TournamentInfo
         date={formatDate(groupStart)}

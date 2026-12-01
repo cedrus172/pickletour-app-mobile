@@ -292,7 +292,9 @@ export const TournamentStatus = memo(function TournamentStatus({ status }: { sta
   return <View style={styles.statusBadge}><View style={[styles.statusDot, { backgroundColor: tone.color }]} /><Text style={styles.statusText}>{tone.label}</Text></View>;
 });
 
-export const TournamentCover = memo(function TournamentCover({ image, title, status, mode, startDate, endDate, onPress, onPressImage }: {
+export const TournamentCover = memo(function TournamentCover({ image, title, status, mode, startDate, endDate, onPress, onPressImage, onPressTitle }: {
+  /** Có thì chạm vào TÊN giải gọi hàm này thay cho onPress (vd mở trang nhóm giải). */
+  onPressTitle?: () => void;
   image?: string | null;
   title: string;
   status?: string;
@@ -322,7 +324,7 @@ export const TournamentCover = memo(function TournamentCover({ image, title, sta
           {date ? <View style={styles.dateBadge} testID="tournament-date-badge"><Text style={[styles.dateDay, multiDay && styles.dateDayRange]}>{dayText}</Text><Text style={styles.dateMonth}>{monthText}</Text></View> : null}
         </View>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.titlePressable, pressed && styles.pressed]}>
+      <Pressable accessibilityRole="button" onPress={onPressTitle || onPress} style={({ pressed }) => [styles.titlePressable, pressed && styles.pressed]}>
         <Text style={styles.cardTitle} numberOfLines={2}>{title}</Text>
       </Pressable>
     </>

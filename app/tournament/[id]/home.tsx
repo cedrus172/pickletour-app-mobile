@@ -5,6 +5,7 @@
 // - No extra UI libs; small Chip/Pill/Progress components are implemented locally
 // - Table UI is reproduced with FlatList row items
 
+import TournamentGroupScreen from "@/components/tournaments/TournamentGroupScreen";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -117,7 +118,16 @@ function useTokens() {
 }
 
 /* ======================== Main Screen ======================== */
+// /tournament/<mã nhóm>/home (link sâu /tournament/<mã> được chuyển sang đây) → trang nhóm giải.
+const HEX24 = /^[0-9a-f]{24}$/i;
 export default function OverviewScreen() {
+  const { id } = useLocalSearchParams();
+  const raw = String(Array.isArray(id) ? id[0] : id || "");
+  if (raw && !HEX24.test(raw)) return <TournamentGroupScreen slug={raw.toLowerCase()} />;
+  return <OverviewInner />;
+}
+
+function OverviewInner() {
   const t = useTokens();
   const { id } = useLocalSearchParams();
   const me = useSelector((s) => s.auth?.userInfo || null);

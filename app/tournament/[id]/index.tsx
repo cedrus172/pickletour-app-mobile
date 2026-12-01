@@ -47,6 +47,7 @@ import {
 } from "@expo/vector-icons";
 
 import ResponsiveMatchViewer from "@/components/match/ResponsiveMatchViewer";
+import TournamentGroupScreen from "@/components/tournaments/TournamentGroupScreen";
 import {
   useGetTournamentQuery,
   useListPublicMatchesByTournamentQuery,
@@ -441,7 +442,16 @@ function OverviewSkeleton({ T, insets }) {
 }
 
 /* -------------------- main -------------------- */
+// /tournament/<mã nhóm> (vd "thanhnamtour3", không phải id 24 hex) → trang nhóm giải.
+const HEX24 = /^[0-9a-f]{24}$/i;
 export default function TournamentOverviewScreen() {
+  const { id } = useLocalSearchParams();
+  const raw = String(Array.isArray(id) ? id[0] : id || "");
+  if (raw && !HEX24.test(raw)) return <TournamentGroupScreen slug={raw.toLowerCase()} />;
+  return <TournamentOverviewInner />;
+}
+
+function TournamentOverviewInner() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
