@@ -70,6 +70,13 @@ const isMinigame = (tt) => tt?.kind === "minigame";
 // Admin tắt "Album ảnh giải" (Cài đặt hệ thống → Tính năng) → màn chính đặt lại cờ này mỗi lần render.
 let albumFeatureOn = true;
 const hasAlbum = (tt) => albumFeatureOn && Array.isArray(tt?.photoAlbums) && tt.photoAlbums.some((a) => a?.url);
+// Khoá album của một giải (các id thư mục Drive) — để biết các nội dung trong nhóm có dùng CHUNG album không.
+const albumKeyOf = (tt) =>
+  (Array.isArray(tt?.photoAlbums) ? tt.photoAlbums : [])
+    .map((a) => String(a?.url || "").match(/[-\w]{25,}/)?.[0] || String(a?.url || "").trim())
+    .filter(Boolean)
+    .sort()
+    .join("|");
 
 // Nhóm Zalo cộng đồng — fallback khi giải chưa đặt link Zalo riêng.
 const DEFAULT_ZALO_GROUP = "https://zalo.me/g/yarnhm129";
@@ -264,6 +271,7 @@ function TournamentListHeader({
   clearDateFilter,
   error,
   counts,
+  noUpcoming,
   filterChips,
   openFilterSheet,
 }) {
@@ -274,6 +282,7 @@ function TournamentListHeader({
       {/* Mockup docs/mockups/giai-dau-loc-1.png: tab gọn kèm số giải + 1 nút lọc (tìm kiếm nằm trong bảng lọc) */}
       <TournamentTabsBar
         active={tab as TournamentFilterKey}
+        noUpcoming={noUpcoming}
         onChange={(nextTab) => setTab(nextTab)}
         counts={counts || {}}
         filterActive={(filterChips || []).length > 0}
@@ -314,6 +323,8 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
   const gstatus = groupStatus(items);
   const totalReg = items.reduce((sum, item) => sum + (Number(item?.registered) || 0), 0);
   const zalo = items.find((x) => x?.zaloGroupUrl)?.zaloGroupUrl || DEFAULT_ZALO_GROUP;
+  // Mọi nội dung dùng CHUNG một album ảnh → thêm nút Album ảnh ngay cạnh nút Zalo của cả nhóm.
+  const sharedAlbum = items.length > 0 && items.every(hasAlbum) && new Set(items.map(albumKeyOf)).size === 1;
   // Khoảng ngày của cả nhóm (bắt đầu sớm nhất → kết thúc muộn nhất), không chỉ của ảnh bìa.
   const msOf = (v: any) => { const n = v ? new Date(v).getTime() : NaN; return Number.isFinite(n) ? n : NaN; };
   const starts = items.map((x) => msOf(x?.startDate)).filter(Number.isFinite);
@@ -347,6 +358,7 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         contentCount={items.length}
         registration={`${totalReg} đội`}
         onZalo={() => Linking.openURL(zalo)}
+        onAlbum={sharedAlbum ? () => router.push(`/tournament/${items[0]?._id}/album` as any) : undefined}
       />
       {dayGroups.map((day) => (
         <React.Fragment key={day.key}>
@@ -600,12 +612,25 @@ export default function TournamentDashboardScreen({ isBack = false }) {
   const filterValue: TournamentFilterValue = { keyword: search, time: timePreset, province };
   const matchAll = ofKind.filter((tt) => baseMatch(tt, filterValue, fromDate, toDate));
   const tabCounts = useMemo(() => {
-    const c: Record<string, number> = { upcoming: 0, ongoing: 0, finished: 0 };
-    for (const tt of matchAll) if (c[tt.status] != null) c[tt.status] += 1;
+    const c: Record<string, number> = { upcoming: 0, ongoing: 0, finished: 0, all: matchAll.length };
+    for (const tt of matchAll) if (tt.status !== "all" && c[tt.status] != null) c[tt.status] += 1;
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ofKind, search, timePreset, province, fromDate, toDate]);
-  const filtered = useMemo(() => matchAll.filter((tt) => tt.status === tab), [matchAll, tab]);
+  // Không có giải sắp diễn ra → tab "Sắp" thành "Tất cả": giải đang diễn ra trước, rồi giải vừa kết thúc gần nhất.
+  const noUpcoming = !isLoading && tabCounts.upcoming === 0;
+  const activeTab = noUpcoming ? (tab === "upcoming" ? "all" : tab) : tab === "all" ? "upcoming" : tab;
+  const filtered = useMemo(() => {
+    if (activeTab !== "all") return matchAll.filter((tt) => tt.status === activeTab);
+    const ms = (v: any) => (v ? new Date(v).getTime() || 0 : 0);
+    const of = (st: string) => matchAll.filter((tt) => tt.status === st);
+    return [
+      ...of("ongoing").sort((a, b) => ms(b.startDate) - ms(a.startDate)),
+      ...of("upcoming").sort((a, b) => ms(a.startDate) - ms(b.startDate)),
+      ...of("finished").sort((a, b) => ms(b.endDate || b.startDate) - ms(a.endDate || a.startDate)),
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchAll.length, activeTab, ofKind, search, timePreset, province, fromDate, toDate]);
   const rangeLabel = fromDate && toDate ? `${formatDate(fromDate)} – ${formatDate(toDate)}` : "";
   const filterChips = [
     ...(search ? [{ key: "q", label: `“${keyword.trim()}”`, onRemove: () => setKeyword("") }] : []),
@@ -623,7 +648,7 @@ export default function TournamentDashboardScreen({ isBack = false }) {
     setSheetOpen(false);
     // tab đang xem không còn giải nào → chuyển sang tab có giải
     const hit = ofKind.filter((tt) => baseMatch(tt, v, fromDate, toDate));
-    if (!hit.some((tt) => tt.status === tab)) {
+    if (activeTab !== "all" && !hit.some((tt) => tt.status === tab)) {
       const next = (["ongoing", "upcoming", "finished"] as const).find((k) => hit.some((tt) => tt.status === k));
       if (next) setTab(next);
     }
@@ -793,7 +818,7 @@ export default function TournamentDashboardScreen({ isBack = false }) {
                 theme={theme}
                 keyword={keyword}
                 setKeyword={setKeyword}
-                tab={tab}
+                tab={activeTab}
                 setTab={setTab}
                 kind={kind}
                 setKind={setKind}
@@ -806,6 +831,7 @@ export default function TournamentDashboardScreen({ isBack = false }) {
                 clearDateFilter={clearDateFilter}
                 error={error}
                 counts={tabCounts}
+                noUpcoming={noUpcoming}
                 filterChips={filterChips}
                 openFilterSheet={() => setSheetOpen(true)}
               />
@@ -830,7 +856,7 @@ export default function TournamentDashboardScreen({ isBack = false }) {
                 theme={theme}
                 keyword={keyword}
                 setKeyword={setKeyword}
-                tab={tab}
+                tab={activeTab}
                 setTab={setTab}
                 kind={kind}
                 setKind={setKind}
@@ -843,6 +869,7 @@ export default function TournamentDashboardScreen({ isBack = false }) {
                 clearDateFilter={clearDateFilter}
                 error={error}
                 counts={tabCounts}
+                noUpcoming={noUpcoming}
                 filterChips={filterChips}
                 openFilterSheet={() => setSheetOpen(true)}
               />

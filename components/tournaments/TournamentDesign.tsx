@@ -55,7 +55,7 @@ const TOURNAMENT_COLORS_V3: TournamentColors = {
 
 export const TOURNAMENT_COLORS: TournamentColors = IS_V3_LIGHT ? TOURNAMENT_COLORS_V3 : TOURNAMENT_COLORS_V2;
 
-export type TournamentFilterKey = "upcoming" | "ongoing" | "finished";
+export type TournamentFilterKey = "upcoming" | "ongoing" | "finished" | "all";
 export type TournamentAction = {
   key: string;
   label: string;
@@ -206,9 +206,13 @@ const SHORT_TABS: { key: TournamentFilterKey; label: string }[] = [
   { key: "ongoing", label: "Đang" },
   { key: "finished", label: "Đã xong" },
 ];
+// Không có giải sắp diễn ra → tab "Sắp" được thay bằng "Tất cả" (giải đang diễn ra + vừa kết thúc gần nhất).
+const SHORT_TABS_NO_UPCOMING: { key: TournamentFilterKey; label: string }[] = [{ key: "all", label: "Tất cả" }, SHORT_TABS[1], SHORT_TABS[2]];
 
 /** Hàng tab gọn (mockup docs/mockups/giai-dau-loc-1.png): Sắp / Đang / Đã xong kèm số giải + một nút lọc (tìm kiếm + lọc). */
-export const TournamentTabsBar = memo(function TournamentTabsBar({ active, onChange, counts, filterActive, onFilter }: {
+export const TournamentTabsBar = memo(function TournamentTabsBar({ active, onChange, counts, filterActive, onFilter, noUpcoming }: {
+  /** true = thay tab "Sắp" bằng "Tất cả". */
+  noUpcoming?: boolean;
   active: TournamentFilterKey;
   onChange: (key: TournamentFilterKey) => void;
   counts: Partial<Record<TournamentFilterKey, number>>;
@@ -217,7 +221,7 @@ export const TournamentTabsBar = memo(function TournamentTabsBar({ active, onCha
 }) {
   return (
     <View style={styles.tabsBar}>
-      {SHORT_TABS.map((t) => {
+      {(noUpcoming ? SHORT_TABS_NO_UPCOMING : SHORT_TABS).map((t) => {
         const selected = t.key === active;
         const n = counts[t.key] ?? 0;
         return (
@@ -325,7 +329,9 @@ export const TournamentCover = memo(function TournamentCover({ image, title, sta
   );
 });
 
-export const TournamentInfo = memo(function TournamentInfo({ date, location, registration, contentCount, startDate, endDate, onZalo }: {
+export const TournamentInfo = memo(function TournamentInfo({ date, location, registration, contentCount, startDate, endDate, onZalo, onAlbum }: {
+  /** Có thì hiện nút Album ảnh cạnh nút Zalo (các nội dung trong nhóm dùng chung một album). */
+  onAlbum?: () => void;
   date: string;
   location: string;
   registration: string;
@@ -353,6 +359,12 @@ export const TournamentInfo = memo(function TournamentInfo({ date, location, reg
           <Pressable accessibilityRole="button" accessibilityLabel="Nhóm Zalo" onPress={onZalo} style={({ pressed }) => [styles.zaloChip, pressed && styles.pressed]}>
             <Ionicons name="chatbubble-ellipses" size={12} color="#FFFFFF" />
             <Text style={styles.zaloChipText}>Zalo</Text>
+          </Pressable>
+        ) : null}
+        {onAlbum ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Album ảnh" onPress={onAlbum} style={({ pressed }) => [styles.zaloChip, styles.albumChip, pressed && styles.pressed]}>
+            <Ionicons name="images" size={12} color="#FFFFFF" />
+            <Text style={styles.zaloChipText}>Album ảnh</Text>
           </Pressable>
         ) : null}
       </View>
@@ -604,6 +616,7 @@ const styles = StyleSheet.create({
   miniActionText: { color: TOURNAMENT_COLORS.textSoft, fontSize: 12, fontWeight: "700" },
   miniActionTextPrimary: { color: sk("#031526", "#FFFFFF") },
   zaloChip: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, backgroundColor: "#0068FF" },
+  albumChip: { backgroundColor: "#0E9F8E" },
   zaloChipText: { color: "#FFFFFF", fontSize: 11.5, fontWeight: "800" },
   dateDayRange: { fontSize: 19, lineHeight: 26 },
   eventRow: { marginHorizontal: 14, paddingHorizontal: 6, paddingTop: 12, paddingBottom: 11, borderTopWidth: 1, borderTopColor: sk("#21475F", "rgba(16,42,92,0.10)") },
