@@ -93,6 +93,7 @@ import PlayerNameText from "@/components/PlayerNameText";
 import AppModal, { ModalTopInset } from "@/components/ui/AppModal";
 import PlayerScoreLookupModal from "@/components/admin/PlayerScoreLookup";
 import AiPosterSheet from "@/components/registration/AiPosterSheet";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 const PLACE = "https://dummyimage.com/800x600/cccccc/ffffff&text=?";
 
 /* =============== THEME & UTILS =============== */
@@ -1714,7 +1715,7 @@ function MlpRegistrationRedirect({
   );
 }
 
-export default function TournamentRegistrationScreen() {
+function TournamentRegistrationScreen() {
   const C = useThemeColors();
   const { id, aiPoster: aiPosterParam } = useLocalSearchParams<{ id: string; aiPoster?: string }>();
   const router = useRouter();
@@ -5450,3 +5451,6 @@ const R = StyleSheet.create({
   softButton: { minHeight: 46, borderWidth: 1, borderColor: sk("#23789D", "rgba(16,42,92,0.14)"), backgroundColor: sk("#082138", "#FFFFFF") },
   searchButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: sk("#23789D", "rgba(16,42,92,0.14)"), backgroundColor: sk("#082138", "#FFFFFF") },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentRegistrationScreen);

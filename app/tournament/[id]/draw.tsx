@@ -45,6 +45,7 @@ import {
   formatKnockoutRoundLabelByTeamCount,
 } from "@/utils/tournamentRoundLabels";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 /* ───────────────────── Utils ───────────────────── */
 const fmtDate = (s?: string) => (s ? new Date(s).toLocaleDateString() : "—");
@@ -1003,7 +1004,7 @@ function GroupMatchesSheet({
 }
 
 /* ───────────────────── MAIN ───────────────────── */
-export default function DrawScreen() {
+function DrawScreen() {
   const C = useThemeTokens();
   const styles = useMemo(() => mk_styles(C), [C]);
   const {
@@ -2075,3 +2076,6 @@ const mk_styles = (C: ThemeTokens) => StyleSheet.create({
     paddingBottom: 8,
   },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(DrawScreen);

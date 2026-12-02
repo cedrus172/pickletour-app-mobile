@@ -52,6 +52,7 @@ import {
 import { buildRefereeMatchRoute } from "@/utils/refereeMatchRoute";
 
 import AppModal, { ModalTopInset } from "@/components/ui/AppModal";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 /* ---------------- THEME ---------------- */
 function useThemeTokens() {
   const scheme = useColorScheme() ?? "light";
@@ -319,7 +320,7 @@ const statusWeight = (s) =>
     : 3.5;
 
 /* ---------------- main (Public Referee Center) ---------------- */
-export default function RefereeCenterScreen() {
+function RefereeCenterScreen() {
   const isFocused = useIsFocused();
   const { id } = useLocalSearchParams();
   const T = useThemeTokens();
@@ -1959,3 +1960,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(RefereeCenterScreen);

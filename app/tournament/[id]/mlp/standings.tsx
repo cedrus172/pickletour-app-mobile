@@ -18,6 +18,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useListMlpStandingsQuery } from "@/slices/mlpApiSlice";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 type Row = {
   _id: string;
@@ -131,7 +132,7 @@ function Table({
   );
 }
 
-export default function MlpStandingsScreen() {
+function MlpStandingsScreen() {
   const C = useThemeTokens();
   const styles = useMemo(() => mk_styles(C), [C]);
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -275,3 +276,6 @@ const mk_styles = (C: ThemeTokens) => StyleSheet.create({
   tabBtnText: { color: C.text2, fontWeight: "700", fontSize: 12 },
   tabBtnTextActive: { color: "#fff" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(MlpStandingsScreen);

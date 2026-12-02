@@ -42,6 +42,7 @@ import {
   useGetTournamentEventBySlugQuery,
   useIdentifyAlbumFaceMutation,
 } from "@/slices/tournamentsApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 let MediaLibrary: typeof import("expo-media-library") | null = null;
 try {
@@ -89,7 +90,7 @@ function Chip({ label, active, onPress, icon, C }: any) {
 // Link gọn theo mã sự kiện: /tournament/<mã>/album (vd "thanhnamtour3") → album của sự kiện
 // (các nội dung cùng sự kiện dùng chung album, lấy nội dung đầu tiên).
 const HEX24 = /^[0-9a-f]{24}$/i;
-export default function TournamentAlbumScreen() {
+function TournamentAlbumScreen() {
   const { id: param } = useLocalSearchParams<{ id: string }>();
   const raw = String(param || "");
   const isSlug = !!raw && !HEX24.test(raw);
@@ -964,3 +965,6 @@ const styles = StyleSheet.create({
   whoBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   sheetBtn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, alignItems: "center", justifyContent: "center" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentAlbumScreen);

@@ -45,6 +45,7 @@ import {
 } from "@/utils/tournamentConsolePreference";
 
 import AppModal, { ModalTopInset } from "@/components/ui/AppModal";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 /* ======================== Helpers ======================== */
 const TYPE_LABEL = (t) => {
   const key = String(t || "").toLowerCase();
@@ -120,7 +121,7 @@ function useTokens() {
 /* ======================== Main Screen ======================== */
 // /tournament/<mã nhóm>/home (link sâu /tournament/<mã> được chuyển sang đây) → trang nhóm giải.
 const HEX24 = /^[0-9a-f]{24}$/i;
-export default function OverviewScreen() {
+function OverviewScreen() {
   const { id } = useLocalSearchParams();
   const raw = String(Array.isArray(id) ? id[0] : id || "");
   if (raw && !HEX24.test(raw)) return <TournamentGroupScreen slug={raw.toLowerCase()} />;
@@ -1098,3 +1099,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 12 },
   value: { fontSize: 14, fontWeight: "600" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(OverviewScreen);

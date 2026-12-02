@@ -67,6 +67,7 @@ import {
 } from "@/utils/matchDisplay";
 import { useSocketRoomSet } from "@/hooks/useSocketRoomSet";
 import { formatKnockoutRoundLabelByTeamCount } from "@/utils/tournamentRoundLabels";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 /* ----------------------------------------------------- */
 /* ------------------- CÁC HÀM HELPER VÀ LOGIC GIỮ NGUYÊN ------------------- */
@@ -1359,7 +1360,7 @@ function PageSkeleton({ theme }) {
 /* ------------------- MAIN COMPONENT ------------------- */
 /* ----------------------------------------------------- */
 
-export default function TournamentScheduleNative() {
+function TournamentScheduleNative() {
   const routeParams = useLocalSearchParams();
   const id = normalizeParam(routeParams.id);
   const router = useRouter();
@@ -3066,3 +3067,6 @@ const D = StyleSheet.create({
   courtCard: { flexBasis: "100%", flexGrow: 1, maxWidth: "100%", minWidth: 0, ...(IS_V3_LIGHT ? V3_CARD_SHADOW : null) },
   idleCourt: { flexBasis: "45%", flexGrow: 1, minWidth: 120 },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentScheduleNative);

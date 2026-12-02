@@ -38,6 +38,7 @@ import { useGetTournamentQuery } from "@/slices/tournamentsApiSlice";
 import { normalizeUrl } from "@/utils/normalizeUri";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
 import { IS_V3_LIGHT, sk } from "@/hooks/uiVersion";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const STATUS_COLOR: Record<string, string> = {
   pending: "#F59E0B",
@@ -67,7 +68,7 @@ const PRESET_COLORS = [
   "#0F172A",
 ];
 
-export default function MlpTeamsScreen() {
+function MlpTeamsScreen() {
   const C = useThemeTokens();
   const styles = useMemo(() => mk_styles(C), [C]);
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -1206,3 +1207,6 @@ const mk_styles = (C: ThemeTokens) => StyleSheet.create({
   },
   actionBtnText: { fontWeight: "800", fontSize: 14 },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(MlpTeamsScreen);

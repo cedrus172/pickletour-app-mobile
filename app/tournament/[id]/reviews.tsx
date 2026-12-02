@@ -22,6 +22,7 @@ import {
   useDeleteMyReviewMutation,
 } from "@/slices/reviewApiSlice";
 import { IS_V3_LIGHT, sk } from "@/hooks/uiVersion";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const ACCENT = "#f59e0b";
 
@@ -84,7 +85,7 @@ function fmtDate(d: string) {
 
 const uname = (u: any) => u?.nickname || u?.name || "Ẩn danh";
 
-export default function TournamentReviewsScreen() {
+function TournamentReviewsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const C = useMemo(() => pal(!!theme.dark), [theme.dark]);
@@ -463,3 +464,6 @@ const styles = StyleSheet.create({
   },
   verifiedText: { color: sk("#22c55e", "#16A34A"), fontSize: 10, fontWeight: "700" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentReviewsScreen);

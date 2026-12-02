@@ -24,6 +24,7 @@ import {
   usePatchMlpTeamPoolMutation,
   useGenerateMlpDualsMutation,
 } from "@/slices/mlpApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const nameOf = (p: any) =>
   (p?.nickName && String(p.nickName).trim()) ||
@@ -36,7 +37,7 @@ const pairText = (r: any) => {
   return b ? `${a} & ${b}` : a;
 };
 
-export default function GroupPairsMobile() {
+function GroupPairsMobile() {
   const params = useLocalSearchParams();
   const id = String(Array.isArray(params.id) ? params.id[0] : params.id || "");
   const theme: any = useTheme();
@@ -600,3 +601,6 @@ function MlpTeamPoolsSection({ tourId, C }: { tourId: string; C: any }) {
     </View>
   );
 }
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(GroupPairsMobile);

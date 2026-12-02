@@ -12,6 +12,7 @@ import PtInput from "@/components/ui/PtInput";
 import ResponsiveMatchViewer from "@/components/match/ResponsiveMatchViewer";
 import { useThemeTokens } from "@/hooks/useThemeTokens";
 import { useGetTournamentEventBySlugQuery, useListPublicMatchesByTournamentQuery } from "@/slices/tournamentsApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const HEX24 = /^[0-9a-f]{24}$/i;
 const MAX_IDS = 8;
@@ -289,7 +290,7 @@ function VideoCard({ item, width, C, showContent, onPress }: { item: VideoItem; 
 const nameRoot = (name: string) => String(name || "").split(/\s+[•·]\s+/)[0].trim();
 const subLabel = (name: string) => String(name || "").split(/\s+[•·]\s+/).slice(1).join(" · ").trim();
 
-export default function TournamentVideosScreen() {
+function TournamentVideosScreen() {
   const params = useLocalSearchParams<{ id: string; ids?: string }>();
   const id = String(params.id || "");
   const C = useThemeTokens();
@@ -469,3 +470,6 @@ const styles = StyleSheet.create({
   badgeText: { color: "#fff", fontSize: 11.5, fontWeight: "800" },
   empty: { alignItems: "center", justifyContent: "center", paddingVertical: 60, paddingHorizontal: 24 },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentVideosScreen);

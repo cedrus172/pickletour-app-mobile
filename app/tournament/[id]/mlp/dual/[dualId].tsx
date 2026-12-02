@@ -37,8 +37,9 @@ import {
 import { useSocket } from "@/context/SocketContext";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
 import { buildRefereeMatchRoute } from "@/utils/refereeMatchRoute";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
-export default function MlpDualDetailScreen() {
+function MlpDualDetailScreen() {
   const C = useThemeTokens();
   const styles = useMemo(() => mk_styles(C), [C]);
   const { dualId } = useLocalSearchParams<{ dualId: string }>();
@@ -1493,3 +1494,6 @@ const mk_styles = (C: ThemeTokens) => StyleSheet.create({
     fontSize: 14,
   },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(MlpDualDetailScreen);

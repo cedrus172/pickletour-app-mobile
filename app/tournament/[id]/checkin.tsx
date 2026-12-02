@@ -22,6 +22,7 @@ import {
   useSearchUserMatchesQuery,
   useUserCheckinRegistrationMutation,
 } from "@/slices/tournamentsApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 /* ---------- Theme helpers ---------- */
 function useThemeColors() {
@@ -272,7 +273,7 @@ function MatchItemV({
   );
 }
 
-export default function TournamentCheckinScreen() {
+function TournamentCheckinScreen() {
   const C = useThemeColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const tourId = String(id || "");
@@ -797,3 +798,6 @@ const styles = StyleSheet.create({
   teamText: { fontWeight: "600", lineHeight: 18 },
   scoreBig: { alignSelf: "center", fontSize: 18, fontWeight: "800" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentCheckinScreen);

@@ -83,6 +83,8 @@ import CourtStatusBar from "@/components/bracket/CourtStatusBar";
 import KnockoutPodium, { type PodiumTeam } from "@/components/bracket/KnockoutPodium";
 import { getKnockoutPodium } from "@/utils/knockoutPodium";
 import { sk } from "@/hooks/uiVersion";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
+import { tournamentWebUrl } from "@/utils/tournamentKey";
 
 const BRACKET_UI_VERSION_KEY = "pickletour:tournament-bracket:uiVersion";
 const BRACKET_VIEW_MODE_KEY = "pickletour:tournament-bracket:viewMode";
@@ -3712,7 +3714,7 @@ const SymmetricKnockoutColumns = ({
   );
 };
 
-export default function TournamentBracketRN({ tourId: tourIdProp }) {
+function TournamentBracketRN({ tourId: tourIdProp }) {
   const t = useTokens();
   const { width } = useWindowDimensions();
   const compactEliminationBracket = width < 600;
@@ -5578,7 +5580,7 @@ export default function TournamentBracketRN({ tourId: tourIdProp }) {
     );
   };
 
-  const bracketShareUrl = `https://pickletour.vn/tournament/${tourId}/bracket`;
+  const bracketShareUrl = tournamentWebUrl(tourId, "/bracket"); // link theo mã giải nếu giải có mã
   const renderMatchList = (listRounds: BracketListRound[], key?: string) => (
     <BracketMatchListRN
       key={key}
@@ -6798,3 +6800,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentBracketRN);

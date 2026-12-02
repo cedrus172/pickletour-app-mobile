@@ -20,6 +20,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useListMlpDualsQuery } from "@/slices/mlpApiSlice";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const STATUS: Record<string, { label: string; color: string }> = {
   scheduled: { label: "Chưa đấu", color: "#94A3B8" },
@@ -28,7 +29,7 @@ const STATUS: Record<string, { label: string; color: string }> = {
   finished: { label: "Kết thúc", color: "#10B981" },
 };
 
-export default function MlpDualsScreen() {
+function MlpDualsScreen() {
   const C = useThemeTokens();
   const styles = useMemo(() => mk_styles(C), [C]);
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -325,3 +326,6 @@ const mk_styles = (C: ThemeTokens) => StyleSheet.create({
   tabBtnText: { color: C.text2, fontWeight: "700", fontSize: 12 },
   tabBtnTextActive: { color: "#fff" },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(MlpDualsScreen);

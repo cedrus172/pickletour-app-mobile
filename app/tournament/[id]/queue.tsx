@@ -18,6 +18,7 @@ import {
   getPairDisplayName,
   getSeedDisplayName,
 } from "@/utils/matchDisplay";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const LIVE = "live";
 const FINISHED = "finished";
@@ -58,7 +59,7 @@ function normalizeMatches(resp: any) {
   return raw.filter((m: any) => m && m.status !== FINISHED);
 }
 
-export default function TournamentCourtQueueMobile() {
+function TournamentCourtQueueMobile() {
   const params = useLocalSearchParams();
   const id = String(Array.isArray(params.id) ? params.id[0] : params.id || "");
   const theme: any = useTheme();
@@ -274,3 +275,6 @@ function MatchLine({
     </View>
   );
 }
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentCourtQueueMobile);

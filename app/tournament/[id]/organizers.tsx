@@ -16,11 +16,12 @@ import {
   useGetTournamentQuery,
   useUpdateOrganizerMutation,
 } from "@/slices/tournamentsApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const nameOf = (u: any) =>
   u?.nickname || u?.nickName || u?.name || u?.fullName || u?.phone || "BTC";
 
-export default function OrganizersEditMobile() {
+function OrganizersEditMobile() {
   const params = useLocalSearchParams();
   const id = String(Array.isArray(params.id) ? params.id[0] : params.id || "");
   const theme: any = useTheme();
@@ -185,3 +186,6 @@ function OrgRow({
     </View>
   );
 }
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(OrganizersEditMobile);

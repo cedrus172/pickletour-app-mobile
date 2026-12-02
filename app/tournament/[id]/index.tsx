@@ -68,6 +68,7 @@ import {
   getPairDisplayName,
   normalizeMatchDisplay,
 } from "@/utils/matchDisplay";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 /* -------------------- helpers (nhẹ, đủ dùng cho overview) -------------------- */
 // Nhóm Zalo cộng đồng — fallback khi giải chưa đặt link Zalo riêng.
@@ -444,7 +445,7 @@ function OverviewSkeleton({ T, insets }) {
 /* -------------------- main -------------------- */
 // /tournament/<mã nhóm> (vd "thanhnamtour3", không phải id 24 hex) → trang nhóm giải.
 const HEX24 = /^[0-9a-f]{24}$/i;
-export default function TournamentOverviewScreen() {
+function TournamentOverviewScreen() {
   const { id } = useLocalSearchParams();
   const raw = String(Array.isArray(id) ? id[0] : id || "");
   if (raw && !HEX24.test(raw)) return <TournamentGroupScreen slug={raw.toLowerCase()} />;
@@ -1765,3 +1766,6 @@ const O = StyleSheet.create({
   quickList: { gap: 0, borderWidth: 1, borderColor: sk("#174A6C", "rgba(16,42,92,0.10)"), borderRadius: 12, overflow: "hidden" },
   quickRow: { minHeight: 48, borderWidth: 0, borderBottomWidth: 1, borderRadius: 0, paddingVertical: 13 },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentOverviewScreen);

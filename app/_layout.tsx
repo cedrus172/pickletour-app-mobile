@@ -77,6 +77,7 @@ import { WebView } from "react-native-webview";
 import { IOS_26_NATIVE_TABS_ENABLED } from "@/utils/nativeTabs";
 import { enableFreeze } from "react-native-screens";
 import { installJsCrashReporter } from "@/services/crashFeedbackService";
+import { loadTournamentKeys } from "@/utils/tournamentKey";
 
 const { buildOtaRoute, validOtaSnapshot } = require("@/utils/otaRouteRestore.cjs");
 
@@ -84,6 +85,8 @@ const ENABLE_SCREEN_FREEZE = Platform.OS !== "android";
 
 enableFreeze(ENABLE_SCREEN_FREEZE);
 installJsCrashReporter();
+// Bảng id → mã giải (link chia sẻ theo mã giải, mở link theo mã): nạp nền, không chặn khởi động.
+loadTournamentKeys();
 
 const HOT_UPDATER_ENABLED =
   process.env.EXPO_PUBLIC_ENABLE_HOT_UPDATER === "1" &&

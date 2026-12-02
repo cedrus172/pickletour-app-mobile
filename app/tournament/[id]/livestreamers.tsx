@@ -35,6 +35,7 @@ import {
   useOwnerStopLiveSessionMutation,
   useListLivestreamAuditQuery,
 } from "@/slices/liveGrantsApiSlice";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const AUDIT_LABEL: Record<string, string> = {
   grant: "Cấp quyền",
@@ -44,7 +45,7 @@ const AUDIT_LABEL: Record<string, string> = {
   remote_stop: "Dừng từ xa",
 };
 
-export default function TournamentLivestreamersScreen() {
+function TournamentLivestreamersScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const tid = String(id || "");
   const theme = useTheme() as any;
@@ -519,3 +520,6 @@ const styles = StyleSheet.create({
   smallBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10, borderWidth: 1 },
   stopBtn: { padding: 4 },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(TournamentLivestreamersScreen);

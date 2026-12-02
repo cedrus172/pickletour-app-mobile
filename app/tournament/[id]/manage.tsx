@@ -101,6 +101,7 @@ import {
 import { buildRefereeMatchRoute } from "@/utils/refereeMatchRoute";
 import { IOS_26_LIQUID_GLASS_ENABLED } from "@/utils/nativeTabs";
 import { formatKnockoutRoundLabelByMatchCount } from "@/utils/tournamentRoundLabels";
+import { withTournamentKey } from "@/components/tournaments/withTournamentKey";
 
 const normalizeGroupCode = (code) => {
   const s = String(code || "")
@@ -1718,7 +1719,7 @@ const ManageSkeleton = () => {
 };
 
 /* ---------------- main ---------------- */
-export default function ManageScreen() {
+function ManageScreen() {
   const { id } = useLocalSearchParams();
   const tid = Array.isArray(id) ? id[0] : id;
 
@@ -5404,3 +5405,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
 });
+
+// Link theo MÃ GIẢI (pickletour.vn/tournament/<mã>/…) mở bằng app: đổi mã thành id trước khi vào màn.
+export default withTournamentKey(ManageScreen);
