@@ -1,4 +1,5 @@
 import { getLiveMatchCourtText } from "./courtDisplay";
+import { youtubeSegmentPlayerUrl } from "@/utils/youtubeSegment";
 
 function getLiveTeamName(match: any = {}, side: "A" | "B") {
   return (
@@ -277,7 +278,9 @@ export function buildCanonicalSessions(match: any = {}) {
           kind === "twitch") &&
         explicitEmbedUrl
       ) {
-        const safeEmbed = explicitEmbedUrl.replace(/"/g, "&quot;");
+        // Trận nằm giữa clip YouTube dài (link có start + end) → trình phát "chỉ trận này".
+        const segmentUrl = kind === "yt" || kind === "youtube" ? youtubeSegmentPlayerUrl(explicitEmbedUrl, { badge: false }) : "";
+        const safeEmbed = (segmentUrl || explicitEmbedUrl).replace(/"/g, "&quot;");
         return {
           key: stream?.key || "stream",
           provider: kind === "yt" ? "youtube" : kind,
@@ -287,6 +290,8 @@ export function buildCanonicalSessions(match: any = {}) {
           watchUrl: openUrl || url,
           openUrl: openUrl || url,
           embedHtml: `<iframe src="${safeEmbed}" allow="autoplay; encrypted-media; picture-in-picture; web-share; fullscreen" allowfullscreen frameborder="0" style="width:100%;height:100%;border:0"></iframe>`,
+          // Trình phát "chỉ trận này" có thanh điều khiển riêng ở đáy → màn xem ngang không vẽ thanh dưới đè lên.
+          segmentPlayer: Boolean(segmentUrl),
           canInlineEmbed: true,
           primary,
           ready: stream?.ready !== false,

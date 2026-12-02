@@ -2427,6 +2427,14 @@ function RootLayout() {
                               }}
                             />
 
+                            {/* Trang xem video ngang (live/watch) có thanh trên riêng → ẩn thanh tiêu đề mặc định. */}
+                            <Stack.Screen
+                              name="live/watch"
+                              options={{
+                                headerShown: false,
+                              }}
+                            />
+
                             <Stack.Screen
                               name="admin/home"
                               options={{

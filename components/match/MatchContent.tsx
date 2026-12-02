@@ -20,6 +20,7 @@ import {
   Alert,
   useColorScheme,
   Image,
+  DeviceEventEmitter,
 } from "react-native";
 import { TextInput } from "@/components/ui/i18nTextInput";
 import { Text } from "@/components/ui/i18nText";
@@ -69,6 +70,7 @@ import {
 import { router, useRouter } from "expo-router";
 import { useSocket } from "@/context/SocketContext";
 import { formatKnockoutRoundLabelByMatchCount } from "@/utils/tournamentRoundLabels";
+import { youtubeSegmentPlayerUrl } from "@/utils/youtubeSegment";
 
 /* =====================================
  * THEME TOKENS (Modernized)
@@ -1429,12 +1431,16 @@ const StreamPlayer = memo(({ stream, match }) => {
       // YouTube: xem INLINE màn nhỏ bằng URL nhúng ĐÃ kèm ?start=N lấy từ backend
       // (freshEmbedUrl, fetch ở trên). Mount WebView CHỈ KHI đã có URL → lần nạp đầu đúng
       // mốc, không cần xoay ngang. Có nút nhỏ mở full màn (/live/watch) nếu muốn.
-      const inlineUrl = freshEmbedUrl
-        ? freshEmbedUrl +
-          (/[?&]playsinline=/.test(freshEmbedUrl)
-            ? ""
-            : (freshEmbedUrl.includes("?") ? "&" : "?") + "playsinline=1")
-        : "";
+      // Trận nằm giữa clip dài (link có start + end) → trình phát "chỉ trận này" (thanh thời gian đúng trận).
+      const segmentUrl = youtubeSegmentPlayerUrl(freshEmbedUrl);
+      const inlineUrl = segmentUrl
+        ? segmentUrl
+        : freshEmbedUrl
+          ? freshEmbedUrl +
+            (/[?&]playsinline=/.test(freshEmbedUrl)
+              ? ""
+              : (freshEmbedUrl.includes("?") ? "&" : "?") + "playsinline=1")
+          : "";
       const idm = String(stream.embedUrl || stream.url || "").match(
         /(?:embed\/|[?&]v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/,
       );
@@ -1462,6 +1468,8 @@ const StreamPlayer = memo(({ stream, match }) => {
           shouldPlay: true,
           muted: false,
         });
+        // Bảng chi tiết trận nằm trên mọi màn → đóng trước khi mở trang xem ngang.
+        DeviceEventEmitter.emit("pt:match-viewer:dismiss");
         router.push(`/live/watch?id=${encodeURIComponent(id)}`);
       };
       if (inlineUrl) {

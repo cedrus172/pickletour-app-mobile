@@ -320,7 +320,8 @@ export default function LiveWatchScreen() {
             </View>
           </LinearGradient>
 
-          {/* Bottom bar */}
+          {/* Bottom bar — trình phát "chỉ trận này" có thanh điều khiển riêng ở đáy nên bỏ thanh này để không đè lên */}
+          {session?.segmentPlayer ? null : (
           <LinearGradient
             colors={["transparent", "rgba(0,0,0,0.85)"]}
             style={[
@@ -379,6 +380,7 @@ export default function LiveWatchScreen() {
               ) : null}
             </View>
           </LinearGradient>
+          )}
         </>
       ) : null}
     </View>

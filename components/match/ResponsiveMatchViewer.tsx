@@ -13,6 +13,7 @@ import {
   Platform,
   useWindowDimensions,
   useColorScheme,
+  DeviceEventEmitter,
 } from "react-native";
 import { Text } from "@/components/ui/i18nText";
 import { useSelector } from "react-redux";
@@ -514,6 +515,15 @@ function ResponsiveMatchViewerBody({ open, matchId, onClose }) {
     sheetRef.current?.dismiss?.();
     // flag hoàn tất trong onDismiss
   }, []);
+
+  // Mở xem video toàn màn hình (trang live/watch): bảng trận nằm trên mọi màn → đóng lại để không đè lên video.
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener("pt:match-viewer:dismiss", () => {
+      if (open) onClose?.();
+      safeDismiss();
+    });
+    return () => sub.remove();
+  }, [open, onClose, safeDismiss]);
 
   // Base + Live
   const {
