@@ -210,6 +210,13 @@ function OverviewInner() {
   }, [tour, me]);
   const canManage = isAdmin || isManager;
 
+  // Người không quản lý giải (mở link sâu /tournament/<id>, /overview…) → về thẳng trang giải công khai.
+  // dismissTo: lùi về trang giải nếu đang nằm ngay dưới, không thì thay màn này (tránh chồng 2 trang giống nhau).
+  const denied = !!tour && !canManage;
+  useEffect(() => {
+    if (denied) router.dismissTo(`/tournament/${id}` as any);
+  }, [denied, id]);
+
   // 3) KPIs
   const regTotal = regs.length;
   const regPaid = useMemo(
@@ -432,7 +439,7 @@ function OverviewInner() {
   };
 
   /* ===== Guards ===== */
-  if (tourLoading || regsLoading || brLoading || mLoading) {
+  if (denied || tourLoading || regsLoading || brLoading || mLoading) {
     return (
       <View style={[styles.center, { backgroundColor: t.colors.background }]}>
         <ActivityIndicator color={t.colors.primary} />
@@ -480,7 +487,7 @@ function OverviewInner() {
                 borderColor: t.colors.border,
               },
             ]}
-            onPress={() => router.push(`/tournament/${id}/home`)}
+            onPress={() => router.dismissTo(`/tournament/${id}` as any)}
           >
             <Text style={[styles.btnText, { color: t.colors.text }]}>
               Quay lại trang giải
