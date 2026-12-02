@@ -279,7 +279,7 @@ export function buildCanonicalSessions(match: any = {}) {
         explicitEmbedUrl
       ) {
         // Trận nằm giữa clip YouTube dài (link có start + end) → trình phát "chỉ trận này".
-        const segmentUrl = kind === "yt" || kind === "youtube" ? youtubeSegmentPlayerUrl(explicitEmbedUrl, { badge: false }) : "";
+        const segmentUrl = kind === "yt" || kind === "youtube" ? youtubeSegmentPlayerUrl(explicitEmbedUrl, { badge: false, cut: true }) : "";
         const safeEmbed = (segmentUrl || explicitEmbedUrl).replace(/"/g, "&quot;");
         return {
           key: stream?.key || "stream",

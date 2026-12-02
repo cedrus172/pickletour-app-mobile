@@ -13,7 +13,7 @@ const param = (url: string, key: string) => {
 /** Link trình phát "chỉ trận này" cho link nhúng YouTube có cả start và end; "" nếu không áp dụng. */
 export function youtubeSegmentPlayerUrl(
   embedUrl: unknown,
-  opts: { autoplay?: boolean; fullscreenButton?: boolean; badge?: boolean } = {},
+  opts: { autoplay?: boolean; fullscreenButton?: boolean; badge?: boolean; cut?: boolean } = {},
 ): string {
   const raw = String(embedUrl || "").trim();
   const m = YT_EMBED_RE.exec(raw);
@@ -22,11 +22,13 @@ export function youtubeSegmentPlayerUrl(
   const e = Math.max(0, Math.floor(Number(param(raw, "end")) || 0));
   if (!e || e <= s + 5) return "";
   // pv = phiên bản trang trình phát (đổi khi sửa trang để WebView không dùng bản cũ trong bộ đệm).
-  let url = `${PLAYER_ORIGIN}/yt-player.html?pv=3&v=${encodeURIComponent(m[1])}&s=${s}&e=${e}`;
+  let url = `${PLAYER_ORIGIN}/yt-player.html?pv=5&v=${encodeURIComponent(m[1])}&s=${s}&e=${e}`;
   if (opts.autoplay === false || param(raw, "autoplay") === "0") url += "&autoplay=0";
   // App có nút toàn màn hình riêng (mở trang xem ngang) → ẩn nút của trang web.
   if (opts.fullscreenButton !== true) url += "&fs=0";
   // Trang xem ngang của app đã có thanh tiêu đề riêng → ẩn nhãn "Chỉ trận này" của trình phát.
   if (opts.badge === false) url += "&badge=0";
+  // cut=1: app xử lý yêu cầu cắt highlight (components/highlight/HighlightCutModal.tsx) → trình phát hiện nút ✂.
+  if (opts.cut) url += "&cut=1";
   return url;
 }

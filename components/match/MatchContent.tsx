@@ -71,6 +71,7 @@ import { router, useRouter } from "expo-router";
 import { useSocket } from "@/context/SocketContext";
 import { formatKnockoutRoundLabelByMatchCount } from "@/utils/tournamentRoundLabels";
 import { youtubeSegmentPlayerUrl } from "@/utils/youtubeSegment";
+import HighlightCutModal, { HIGHLIGHT_RELAY_SCRIPT, parseHighlightCutMessage, type HighlightCutRequest } from "@/components/highlight/HighlightCutModal";
 
 /* =====================================
  * THEME TOKENS (Modernized)
@@ -1390,7 +1391,7 @@ const buildFramedHtml = (embedUrl, allow) => {
   const safeAllow =
     String(allow || "autoplay; encrypted-media; picture-in-picture; fullscreen")
       .replace(/"/g, "&quot;");
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;background:#000;overflow:hidden}.wrap{position:absolute;inset:0}iframe{width:100%;height:100%;border:0;display:block}</style></head><body><div class="wrap"><iframe src="${safeUrl}" allow="${safeAllow}" allowfullscreen frameborder="0"></iframe></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"><style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;background:#000;overflow:hidden}.wrap{position:absolute;inset:0}iframe{width:100%;height:100%;border:0;display:block}</style></head><body><div class="wrap"><iframe src="${safeUrl}" allow="${safeAllow}" allowfullscreen frameborder="0"></iframe></div>${HIGHLIGHT_RELAY_SCRIPT}</body></html>`;
 };
 const StreamPlayer = memo(({ stream, match }) => {
   const [ratio, setRatio] = useState(
@@ -1404,6 +1405,8 @@ const StreamPlayer = memo(({ stream, match }) => {
   // khi URL đổi sau). Chưa có URL → hiện thumbnail.
   const ytMatchId = sid(match?._id || match?.id);
   const [freshEmbedUrl, setFreshEmbedUrl] = useState("");
+  // Cắt highlight: trình phát "chỉ trận này" gửi yêu cầu qua WebView (HIGHLIGHT_RELAY_SCRIPT).
+  const [cutRequest, setCutRequest] = useState<HighlightCutRequest | null>(null);
   useEffect(() => {
     let alive = true;
     setFreshEmbedUrl("");
@@ -1432,7 +1435,7 @@ const StreamPlayer = memo(({ stream, match }) => {
       // (freshEmbedUrl, fetch ở trên). Mount WebView CHỈ KHI đã có URL → lần nạp đầu đúng
       // mốc, không cần xoay ngang. Có nút nhỏ mở full màn (/live/watch) nếu muốn.
       // Trận nằm giữa clip dài (link có start + end) → trình phát "chỉ trận này" (thanh thời gian đúng trận).
-      const segmentUrl = youtubeSegmentPlayerUrl(freshEmbedUrl);
+      const segmentUrl = youtubeSegmentPlayerUrl(freshEmbedUrl, { cut: true });
       const inlineUrl = segmentUrl
         ? segmentUrl
         : freshEmbedUrl
@@ -1476,8 +1479,13 @@ const StreamPlayer = memo(({ stream, match }) => {
         return (
           <AspectBox ratio={ratio}>
             <View style={{ flex: 1, backgroundColor: "#000" }}>
+              <HighlightCutModal request={cutRequest} onClose={() => setCutRequest(null)} />
               <WebView
                 key={inlineUrl}
+                onMessage={(e) => {
+                  const req = parseHighlightCutMessage(e?.nativeEvent?.data);
+                  if (req) setCutRequest(req);
+                }}
                 source={{
                   html: buildFramedHtml(inlineUrl, stream.allow),
                   baseUrl: EMBED_BASE_URL,

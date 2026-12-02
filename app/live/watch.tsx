@@ -8,6 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router,
   useLocalSearchParams } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
+import HighlightCutModal, { HIGHLIGHT_RELAY_SCRIPT, parseHighlightCutMessage, type HighlightCutRequest } from "@/components/highlight/HighlightCutModal";
 import { StatusBar } from "expo-status-bar";
 import { useVideoPlayer,
   VideoView } from "expo-video";
@@ -76,7 +77,7 @@ function buildEmbedHtml(embedHtml: string) {
         iframe, video { width:100%; height:100%; border:0; }
       </style>
     </head>
-    <body>${embedHtml}</body>
+    <body>${embedHtml}${HIGHLIGHT_RELAY_SCRIPT}</body>
   </html>`;
 }
 
@@ -139,6 +140,8 @@ export default function LiveWatchScreen() {
     null;
 
   const [controlsVisible, setControlsVisible] = useState(true);
+  // Cắt highlight: trình phát "chỉ trận này" gửi yêu cầu qua WebView (HIGHLIGHT_RELAY_SCRIPT).
+  const [cutRequest, setCutRequest] = useState<HighlightCutRequest | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleHide = useCallback(() => {
@@ -223,6 +226,10 @@ export default function LiveWatchScreen() {
     playerNode = (
       <WebView
         key={`html-${activeKey}`}
+        onMessage={(e) => {
+          const req = parseHighlightCutMessage(e?.nativeEvent?.data);
+          if (req) setCutRequest(req);
+        }}
         source={{
           html: buildEmbedHtml(session.embedHtml),
           baseUrl: "https://www.pickletour.vn",
@@ -275,6 +282,7 @@ export default function LiveWatchScreen() {
   return (
     <View style={styles.root}>
       <StatusBar hidden />
+      <HighlightCutModal request={cutRequest} onClose={() => setCutRequest(null)} />
 
       <Pressable style={StyleSheet.absoluteFill} onPress={toggleControls}>
         {playerNode}

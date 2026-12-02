@@ -374,6 +374,18 @@ export default function MoreIndexScreen() {
           },
         ]
       : []),
+    ...(featureOn("highlightCut")
+      ? [
+          {
+            key: "my-highlights",
+            title: "Highlight của tôi",
+            description: "Đoạn highlight bạn cắt từ video trận (bấm ✂ trên trình phát).",
+            icon: "cut-outline" as const,
+            route: "/highlights",
+            accent: "#22D3EE",
+          },
+        ]
+      : []),
     // Gian hàng GOATWIN: hiện theo chế độ admin chọn; người được cấp quyền thấy thêm "Quản lý gian hàng".
     ...(shopInfo?.enabled
       ? [

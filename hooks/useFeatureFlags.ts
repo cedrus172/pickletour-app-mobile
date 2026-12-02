@@ -9,7 +9,8 @@ export type FeatureKey =
   | "minigame"
   | "heroBanner"
   | "guestRegistration"
-  | "spcFaceLookup";
+  | "spcFaceLookup"
+  | "highlightCut";
 
 export function useFeatureFlags() {
   const { data } = useGetFeatureFlagsQuery(undefined, { refetchOnMountOrArgChange: 300 });
