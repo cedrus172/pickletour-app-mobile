@@ -7,6 +7,7 @@ import { ActivityIndicator, DeviceEventEmitter, Modal, Pressable, StyleSheet, To
 import { useSelector } from "react-redux";
 import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { Text } from "@/components/ui/i18nText";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
 import {
@@ -62,6 +63,7 @@ export default function HighlightCutModal({ request, onClose }: { request: Highl
   const [finished, setFinished] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "share">("");
   const [pct, setPct] = useState(0);
+  const [copied, setCopied] = useState(false);
   const sentKey = useRef("");
 
   const { data } = useGetHighlightClipQuery(jobId, { skip: !jobId, pollingInterval: finished ? 0 : 3000, refetchOnMountOrArgChange: true });
@@ -96,6 +98,13 @@ export default function HighlightCutModal({ request, onClose }: { request: Highl
     await saveHighlight(highlightFileUrl(item.downloadUrl), item.fileName, mode, setPct);
     setBusy("");
     setPct(0);
+  };
+
+  const copyLink = async () => {
+    if (!item?.shareUrl) return;
+    await Clipboard.setStringAsync(String(item.shareUrl));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   };
 
   const len = request ? request.endSec - request.startSec : 0;
@@ -141,7 +150,16 @@ export default function HighlightCutModal({ request, onClose }: { request: Highl
             </View>
           ) : done ? (
             <View style={{ gap: 10 }}>
-              <Text style={st.body}>Đã cắt xong · file được giữ 24 giờ.</Text>
+              <Text style={st.body}>{item.shareUrl ? "Đã cắt xong · có link chia sẻ dùng lâu dài." : "Đã cắt xong · file được giữ 24 giờ."}</Text>
+              {item.shareUrl ? (
+                <TouchableOpacity style={st.linkBox} onPress={copyLink} activeOpacity={0.8}>
+                  <Ionicons name={copied ? "checkmark-circle" : "link-outline"} size={18} color={C.primary} />
+                  <Text style={st.linkUrl} numberOfLines={1}>
+                    {String(item.shareUrl).replace(/^https?:\/\//, "")}
+                  </Text>
+                  <Text style={st.linkCopy}>{copied ? "Đã chép" : "Sao chép link"}</Text>
+                </TouchableOpacity>
+              ) : null}
               {busy ? <Text style={st.sub}>Đang tải về… {pct ? `${pct}%` : ""}</Text> : null}
               <View style={st.row}>
                 <TouchableOpacity style={[st.btn, st.btnMain, { flex: 1 }]} onPress={() => doSave("save")} disabled={!!busy}>
@@ -161,7 +179,7 @@ export default function HighlightCutModal({ request, onClose }: { request: Highl
               <ActivityIndicator color={C.primary} />
               <Text style={st.body}>
                 {item.status === "processing"
-                  ? "Đang cắt… thường mất khoảng bằng độ dài đoạn cắt."
+                  ? "Đang cắt, ghép logo và lưu lên kho… thường mất khoảng bằng độ dài đoạn cắt."
                   : item.queuePosition > 1
                     ? `Đang chờ cắt (thứ ${item.queuePosition} trong hàng đợi)…`
                     : "Sắp tới lượt cắt…"}
@@ -207,5 +225,8 @@ const mkStyles = (C: ThemeTokens) =>
     btnText: { color: C.text, fontWeight: "700", fontSize: 14 },
     btnMainText: { color: C.onPrimary, fontWeight: "800", fontSize: 14 },
     link: { alignSelf: "center", paddingVertical: 4 },
+    linkBox: { flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.border, backgroundColor: C.field, paddingHorizontal: 12 },
+    linkUrl: { flex: 1, color: C.sub, fontSize: 13 },
+    linkCopy: { color: C.primary, fontWeight: "800", fontSize: 13 },
     linkText: { color: C.primary, fontWeight: "700", fontSize: 13 },
   });

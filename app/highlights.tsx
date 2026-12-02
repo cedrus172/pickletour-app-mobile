@@ -1,8 +1,9 @@
-// app/highlights.tsx — "Highlight của tôi": các đoạn đã cắt từ video trận (giữ 24 giờ) — xem / lưu / chia sẻ / xoá.
+// app/highlights.tsx — "Highlight của tôi": các đoạn đã cắt từ video trận — xem / chép link (storage.pickletour.vn) / lưu / chia sẻ / xoá.
 import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, RefreshControl, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { Text } from "@/components/ui/i18nText";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
@@ -78,7 +79,7 @@ export default function HighlightsScreen() {
         refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={refetch} tintColor={C.primary} />}
         ListHeaderComponent={
           <Text style={st.intro}>
-            Mở video một trận đấu, bấm biểu tượng ✂ trên trình phát để chọn đoạn và cắt. File được giữ 24 giờ — nhớ lưu về máy.
+            Mở video một trận đấu, bấm biểu tượng ✂ trên trình phát để chọn đoạn và cắt. Mỗi đoạn có link chia sẻ trên storage.pickletour.vn — sao chép gửi bạn bè hoặc lưu về máy.
           </Text>
         }
         ListEmptyComponent={
@@ -122,6 +123,18 @@ export default function HighlightsScreen() {
                       <Ionicons name="download-outline" size={18} color={C.text} />
                       <Text style={st.actText}>Lưu</Text>
                     </TouchableOpacity>
+                    {it.shareUrl ? (
+                      <TouchableOpacity
+                        style={st.act}
+                        onPress={async () => {
+                          await Clipboard.setStringAsync(String(it.shareUrl));
+                          Alert.alert("Đã chép link chia sẻ", String(it.shareUrl));
+                        }}
+                      >
+                        <Ionicons name="link-outline" size={18} color={C.text} />
+                        <Text style={st.actText}>Link</Text>
+                      </TouchableOpacity>
+                    ) : null}
                     <TouchableOpacity style={st.act} onPress={() => doSave(it, "share")} disabled={!!busy}>
                       <Ionicons name="share-outline" size={18} color={C.text} />
                       <Text style={st.actText}>Chia sẻ</Text>
