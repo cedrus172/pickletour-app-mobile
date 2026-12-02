@@ -384,10 +384,12 @@ function GroupCard({ group, canManage, formatDate, onPreview }: any) {
         const id = String(item?._id);
         const sub = subLabelOf(item?.name, group?.title) ||
           (String(item?.eventType || "").toLowerCase() === "single" ? "Đấu đơn" : "Đấu đôi");
-        const canReg = canManage?.(item) || item?.status === "upcoming";
+        // Giải đã hoàn tất: ẩn Đăng ký và Lịch đấu với mọi người (kể cả BTC)
+        const done = item?.status === "finished";
+        const canReg = !done && (canManage?.(item) || item?.status === "upcoming");
         const actions: TournamentAction[] = [];
         if (canReg) actions.push({ key: "register", label: "Đăng ký", icon: "person-add-outline", primary: true, onPress: () => router.push(`/tournament/${id}/register`) });
-        if (Number(item?.matchesTotal) > 0) actions.push({ key: "schedule", label: "Lịch đấu", icon: "calendar-outline", onPress: () => router.push(`/tournament/${id}/schedule`) });
+        if (!done && Number(item?.matchesTotal) > 0) actions.push({ key: "schedule", label: "Lịch đấu", icon: "calendar-outline", onPress: () => router.push(`/tournament/${id}/schedule`) });
         if (Number(item?.bracketsTotal) > 0) actions.push({ key: "bracket", label: "Sơ đồ", icon: "git-network-outline", onPress: () => router.push({ pathname: "/tournament/[id]/bracket", params: { id: item?._id } }) });
         if (hasAlbum(item)) actions.push({ key: "album", label: "Album", icon: "images-outline", onPress: () => router.push(`/tournament/${id}/album` as any) });
         if (hasVideos(item)) actions.push({ key: "videos", label: "Video", icon: "videocam-outline", onPress: () => router.push(`/tournament/${id}/videos` as any) });
@@ -740,10 +742,11 @@ export default function TournamentDashboardScreen({ isBack = false }) {
     const isRefereeOfThis = isRefereeOf(tt);
     // Trọng tài → thay nút Đăng ký bằng nút Chấm trận.
     const showRegister =
-      !isRefereeOfThis && (canManage(tt) || tt.status === "upcoming");
+      !isRefereeOfThis && tt.status !== "finished" && (canManage(tt) || tt.status === "upcoming");
 
     const actions: TournamentAction[] = [];
-    if (Number((tt as any)?.matchesTotal) > 0) {
+    // Giải đã hoàn tất: ẩn Lịch đấu (và Đăng ký ở trên)
+    if (tt.status !== "finished" && Number((tt as any)?.matchesTotal) > 0) {
       actions.push({
         key: "schedule",
         label: "Lịch đấu",

@@ -183,7 +183,7 @@ function ContentCard({ c, slug, C }: { c: Content; slug: string; C: any }) {
       <View style={styles.chipRow}>
         <ActionChip C={C} icon="information-circle-outline" label="Chi tiết" onPress={() => router.push(`/tournament/${c._id}` as any)} />
         <ActionChip C={C} icon="git-network-outline" label="Sơ đồ" onPress={() => router.push(`/tournament/${c._id}/bracket` as any)} />
-        <ActionChip C={C} icon="calendar-outline" label="Lịch đấu" onPress={() => router.push(`/tournament/${c._id}/schedule` as any)} />
+        {c.status === "finished" ? null : <ActionChip C={C} icon="calendar-outline" label="Lịch đấu" onPress={() => router.push(`/tournament/${c._id}/schedule` as any)} />}
         {c.videos ? <ActionChip C={C} icon="videocam-outline" label="Video" onPress={() => router.push(`/tournament/${slug}/videos` as any)} /> : null}
       </View>
     </View>
