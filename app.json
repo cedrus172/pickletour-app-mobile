@@ -208,7 +208,14 @@
       "@react-native-community/datetimepicker",
       "expo-image",
       "expo-sharing",
-      "@config-plugins/react-native-webrtc"
+      "@config-plugins/react-native-webrtc",
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": true,
+          "supportsBackgroundPlayback": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

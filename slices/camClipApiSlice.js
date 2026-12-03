@@ -55,10 +55,58 @@ export const camClipApiSlice = apiSlice.injectEndpoints({
       }),
       invalidatesTags: (r, e, { venueId }) => [{ type: "CamClip", id: venueId }, "CamClip"],
     }),
+    // ── Trình phát cam sân ──
+    // Tỉ số trận đang chấm trên sân thi đấu gắn với camera (app hỏi lại định kỳ).
+    camClipChannelScore: builder.query({
+      query: ({ venueId, channelId }) =>
+        `/api/cam-clip/venues/${encodeURIComponent(venueId)}/channels/${encodeURIComponent(channelId)}/score`,
+      keepUnusedDataFor: 5,
+    }),
+    // Clip kèm màn kết PickleTour + lưu storage.pickletour.vn (tuỳ chọn khổ dọc 9:16).
+    createCamClipShare: builder.mutation({
+      query: ({ venueId, ...body }) => ({
+        url: `/api/cam-clip/venues/${encodeURIComponent(venueId)}/shares`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["CamClipShare"],
+    }),
+    camClipShare: builder.query({
+      query: (id) => `/api/cam-clip/shares/${encodeURIComponent(id)}`,
+      keepUnusedDataFor: 5,
+    }),
+    myCamClipShares: builder.query({
+      query: () => `/api/cam-clip/shares/mine`,
+      providesTags: ["CamClipShare"],
+    }),
+    // Chủ sân: gắn camera ↔ sân thi đấu (để hiện tỉ số).
+    camClipChannelCourts: builder.query({
+      query: (venueId) => `/api/cam-clip/venues/${encodeURIComponent(venueId)}/channel-courts`,
+      providesTags: (r, e, venueId) => [{ type: "CamClip", id: `courts-${venueId}` }],
+    }),
+    camClipCourtOptions: builder.query({
+      query: ({ venueId, q }) =>
+        `/api/cam-clip/venues/${encodeURIComponent(venueId)}/court-options${q ? `?q=${encodeURIComponent(q)}` : ""}`,
+    }),
+    setCamClipChannelCourt: builder.mutation({
+      query: ({ venueId, ...body }) => ({
+        url: `/api/cam-clip/venues/${encodeURIComponent(venueId)}/channel-courts`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (r, e, { venueId }) => [{ type: "CamClip", id: `courts-${venueId}` }],
+    }),
   }),
 });
 
 export const {
+  useCamClipChannelScoreQuery,
+  useCreateCamClipShareMutation,
+  useCamClipShareQuery,
+  useMyCamClipSharesQuery,
+  useCamClipChannelCourtsQuery,
+  useCamClipCourtOptionsQuery,
+  useSetCamClipChannelCourtMutation,
   useMyCamClipAccessQuery,
   useAdminCamClipVenuesQuery,
   useCamClipGrantsQuery,

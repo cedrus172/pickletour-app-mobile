@@ -19,6 +19,7 @@ import { Text } from "@/components/ui/i18nText";
 import PtInput from "@/components/ui/PtInput";
 import I18nTextInput from "@/components/ui/i18nTextInput";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
+import CameraCourtLinks from "@/components/clipCam/CameraCourtLinks";
 import {
   useCamClipGrantsQuery,
   useCamClipCamerasQuery,
@@ -358,6 +359,9 @@ export default function ClipCamGrantsScreen() {
                   </View>
                 ))
               )}
+
+              {/* Camera ↔ sân thi đấu (hiện tỉ số trên trình phát) */}
+              <CameraCourtLinks C={C} venueId={venueId} cameras={cameras} />
             </>
           )}
         </ScrollView>

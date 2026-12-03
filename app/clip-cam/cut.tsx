@@ -14,15 +14,21 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
+import * as Clipboard from "expo-clipboard";
 import DateTimePickerModal from "react-native-modal-datetime-picker";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import { runOnJS } from "react-native-reanimated";
+import { useVideoPlayer } from "expo-video";
+import { useSelector } from "react-redux";
 import { Text } from "@/components/ui/i18nText";
 import { useFeature } from "@/hooks/useFeatureFlags";
 import { useThemeTokens, type ThemeTokens } from "@/hooks/useThemeTokens";
 import { IS_V3 } from "@/hooks/uiVersion";
 import { useResponsive } from "@/hooks/useResponsive";
 import CameraPlayback, { type CameraPlaybackHandle } from "@/components/clipCam/CameraPlayback";
+import CamTimeline from "@/components/clipCam/CamTimeline";
+import CamFullscreenPlayer, { type CamCrop, type CamCutResult, type CamScore } from "@/components/clipCam/CamFullscreenPlayer";
+import { BASE_URL } from "@/slices/apiSlice";
+import { useCamClipChannelScoreQuery, useCamClipShareQuery, useCreateCamClipShareMutation, useMyCamClipSharesQuery } from "@/slices/camClipApiSlice";
+import { addMark, getMarks, removeMark } from "@/utils/camBookmarks";
 import { useClipCameraAccess } from "@/hooks/useClipCameraPreviews";
 import { cameraCutRange, cameraHistoryTitle, cameraSeekTarget } from "@/utils/clipPlayback";
 import {
@@ -30,6 +36,7 @@ import {
   clipDownloadUrl,
   computeProgress,
   createClip,
+  fetchChannels,
   fetchRetention,
   fmtClipTime,
   getHistory,
@@ -47,6 +54,7 @@ import {
   stopStream,
   streamManifestUrl,
   thumbnailUrl,
+  type Channel,
   type ClipHistoryItem,
   type ClipStatus,
   type StreamSession,
@@ -60,80 +68,6 @@ try { MediaLibrary = require("expo-media-library"); } catch { /* bản chưa bui
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const hhmm = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 const hhmmss = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-const clampN = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-/** Dòng thời gian kéo-tua + chụm-để-zoom (như DMSS). */
-function Timeline({
-  C, winStart, winMs, scrubTime, rangeEnd, onScrub, onCommit, onZoom,
-}: {
-  C: ThemeTokens; winStart: Date; winMs: number; scrubTime: Date; rangeEnd: Date;
-  onScrub: (t: Date) => void; onCommit: (t: Date) => void;
-  onZoom: (centerMs: number, newMs: number) => void;
-}) {
-  const [w, setW] = useState(0);
-  const wRef = useRef(0);
-  const winRef = useRef({ s: winStart.getTime(), ms: winMs });
-  winRef.current = { s: winStart.getTime(), ms: winMs };
-  const onScrubRef = useRef(onScrub); onScrubRef.current = onScrub;
-  const onCommitRef = useRef(onCommit); onCommitRef.current = onCommit;
-  const onZoomRef = useRef(onZoom); onZoomRef.current = onZoom;
-  const baseRef = useRef({ ms: winMs, center: winStart.getTime() + winMs / 2 });
-
-  const xToTimeMs = (x: number) => {
-    const ww = Math.max(1, wRef.current);
-    return winRef.current.s + (clampN(x, 0, ww) / ww) * winRef.current.ms;
-  };
-  const timeToX = (t: Date) => {
-    if (w <= 0) return 0;
-    return clampN(((t.getTime() - winStart.getTime()) / winMs) * w, 0, w);
-  };
-
-  const doScrub = (x: number, commit: boolean) => {
-    const t = new Date(xToTimeMs(x));
-    onScrubRef.current(t);
-    if (commit) onCommitRef.current(t);
-  };
-  const pinchBegin = () => { baseRef.current = { ms: winRef.current.ms, center: winRef.current.s + winRef.current.ms / 2 }; };
-  const pinchUpdate = (scale: number) => { onZoomRef.current(baseRef.current.center, baseRef.current.ms / (scale || 1)); };
-
-  const panG = Gesture.Pan()
-    .activeOffsetX([-8, 8])
-    .onUpdate((e) => runOnJS(doScrub)(e.x, false))
-    .onEnd((e) => runOnJS(doScrub)(e.x, true));
-  const tapG = Gesture.Tap().maxDuration(400).onEnd((e) => runOnJS(doScrub)(e.x, true));
-  const pinchG = Gesture.Pinch()
-    .onBegin(() => runOnJS(pinchBegin)())
-    .onUpdate((e) => runOnJS(pinchUpdate)(e.scale));
-  const gesture = Gesture.Simultaneous(pinchG, Gesture.Race(panG, tapG));
-
-  // Vạch thời gian: theo giờ nếu cửa sổ rộng, theo 10 phút nếu zoom sâu.
-  const stepMs = winMs <= 30 * 60000 ? 5 * 60000 : winMs <= 90 * 60000 ? 10 * 60000 : 3600000;
-  const ticks: Date[] = [];
-  const first = Math.ceil(winStart.getTime() / stepMs) * stepMs;
-  for (let t = first; t <= winStart.getTime() + winMs; t += stepMs) ticks.push(new Date(t));
-
-  return (
-    <GestureDetector gesture={gesture}>
-      <View
-        onLayout={(e) => { const width = e.nativeEvent.layout.width; wRef.current = width; setW(width); }}
-        style={{ height: 78, borderRadius: 12, borderWidth: 1, overflow: "hidden", backgroundColor: C.field, borderColor: C.border }}
-      >
-        <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: timeToX(scrubTime), backgroundColor: C.primarySoft }} />
-        <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: timeToX(scrubTime), width: Math.max(0, timeToX(rangeEnd) - timeToX(scrubTime)), backgroundColor: C.primarySoft, borderLeftWidth: 1, borderLeftColor: C.primary }} />
-        {ticks.map((tk) => {
-          const x = timeToX(tk);
-          return (
-            <View key={+tk} style={{ position: "absolute", top: 0, bottom: 0, left: x, width: 1, alignItems: "center" }} pointerEvents="none">
-              <View style={{ position: "absolute", top: 0, width: 1, height: 10, backgroundColor: C.line }} />
-              <Text style={{ position: "absolute", bottom: 6, fontSize: 10, width: 44, textAlign: "center", marginLeft: -22, color: C.muted }}>{hhmm(tk)}</Text>
-            </View>
-          );
-        })}
-        <View style={{ position: "absolute", top: 0, bottom: 0, left: timeToX(scrubTime), width: 2.5, marginLeft: -1.25, backgroundColor: C.primary }} pointerEvents="none" />
-      </View>
-    </GestureDetector>
-  );
-}
 
 type Phase = "idle" | "creating" | "running" | "done" | "error";
 
@@ -142,12 +76,14 @@ export default function ClipCutScreen() {
   const C = useMemo(() => tokens.isV2 ? { ...tokens, bg: "#041329", card: "#082138", field: "#09263C", border: "#174A6C", line: "#24506A", primary: "#12C8EC", primarySoft: "rgba(18,200,236,0.14)", text: "#F0F6FF", sub: "#94B3D0", muted: "#829DB8", onPrimary: "#041329" } : tokens, [tokens]);
   const styles = useMemo(() => mkStyles(C), [C]);
   const rsp = useResponsive();
-  const { base, venueName, chId, chName } = useLocalSearchParams<{
-    base: string; venueName: string; chId: string; chName: string;
+  const { base, venueName, chId, chName, fs: fsParam } = useLocalSearchParams<{
+    base: string; venueName: string; chId: string; chName: string; fs?: string;
   }>();
   const baseUrl = String(base || "");
-  const channelId = Number(chId || 0);
-  const channelName = String(chName || "Sân");
+  // Camera đang xem: đổi tại chỗ (vuốt / nút Sân trước–Sân sau) để không phải đóng trình phát.
+  const [chState, setChState] = useState(() => ({ id: Number(chId || 0), name: String(chName || "Sân") }));
+  const channelId = chState.id;
+  const channelName = chState.name;
   const varOn = useFeature("highlightVar");
   // Đầu thu Hikvision: xem lại (tua) được nhưng cắt theo khoảng thời gian ra file hỏng →
   // ẩn phần chọn khoảng cắt, ghi hình chỉ theo trực tiếp.
@@ -167,6 +103,21 @@ export default function ClipCutScreen() {
   const [autoPlay, setAutoPlay] = useState(true);
   const [playing, setPlaying] = useState(false);
   const playerRef = useRef<CameraPlaybackHandle>(null);
+  // Một player dùng chung cho khung xem nhỏ và trình phát toàn màn hình (chuyển qua lại không tải lại luồng).
+  const player = useVideoPlayer(null, (pl) => { pl.loop = false; pl.muted = false; pl.timeUpdateEventInterval = 0.5; });
+  const autoPlayRef = useRef(true); autoPlayRef.current = autoPlay;
+  useEffect(() => {
+    let cancelled = false;
+    if (!manifest) {
+      try { player.pause(); } catch { /* chưa có nguồn */ }
+      void player.replaceAsync(null).catch(() => {});
+      return;
+    }
+    void player.replaceAsync({ uri: manifest, contentType: "hls" }).then(() => { if (!cancelled && autoPlayRef.current) player.play(); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [manifest, player]);
+  const [fullscreen, setFullscreen] = useState(fsParam === "1");
+  const cropRef = useRef<CamCrop>({ cx: 0.5, cy: 0.5, zoom: 1 });
   const streamRef = useRef<StreamSession | null>(null);
   const previewRequest = useRef(0);
 
@@ -571,6 +522,153 @@ export default function ClipCutScreen() {
     getHistory().then((all) => setHistory(all.filter((x) => x.baseUrl === baseUrl && x.channelName === channelName)));
   }, [baseUrl, channelName]);
 
+
+  // ── Trình phát mới: thông báo nhanh, mốc pha hay, chụp khung hình, clip chia sẻ, tỉ số, đổi sân ──
+  const venueId = venueAccess?.venueId || "";
+  const token = useSelector((st: any) => st.auth?.userInfo?.token);
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string, ms = 2200) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), ms);
+  }, []);
+  const nowFrame = useCallback(() => playerRef.current?.currentTimeMs() ?? scrubTime.getTime(), [scrubTime]);
+
+  const [marks, setMarks] = useState<number[]>([]);
+  useEffect(() => { getMarks(baseUrl, channelId).then(setMarks).catch(() => {}); }, [baseUrl, channelId]);
+  const onAddMark = useCallback(async (t: number) => {
+    setMarks(await addMark(baseUrl, channelId, t));
+    showToast(`🔖 Đã đánh dấu ${hhmmss(new Date(t))}`);
+  }, [baseUrl, channelId, showToast]);
+  const onRemoveMark = useCallback(async (t: number) => { setMarks(await removeMark(baseUrl, channelId, t)); }, [baseUrl, channelId]);
+  // Cắt pha quanh mốc: 12 giây trước, 6 giây sau.
+  const onCutMark = useCallback((t: number) => {
+    const end = Math.min(t + 6000, nowCap());
+    void onCut({ start: new Date(t - 12000), end: new Date(end) });
+  }, [onCut, nowCap]);
+  // Lưu pha vừa rồi: N giây ngay trước khung đang xem.
+  const onSaveLast = useCallback((sec: number) => {
+    const t = Math.min(nowFrame(), nowCap());
+    void onCut({ start: new Date(t - sec * 1000), end: new Date(t) });
+  }, [nowFrame, nowCap, onCut]);
+  const onPreviewRange = useCallback((a: number, b: number) => {
+    if (b <= a) return;
+    void launchPreview("playback", new Date(a), { start: fmtClipTime(new Date(a)), end: fmtClipTime(new Date(b)) });
+  }, [launchPreview]);
+
+  // Chụp đúng khung hình (máy chủ cắt 3 giây quanh mốc rồi rút 1 khung) → lưu Ảnh.
+  const [snapBusy, setSnapBusy] = useState(false);
+  const takeSnapshot = useCallback(async (t: number) => {
+    if (snapBusy || !venueId) return;
+    setSnapBusy(true);
+    showToast("📸 Đang chụp khung hình…", 20000);
+    try {
+      const dir = FileSystem.cacheDirectory || FileSystem.documentDirectory;
+      const target = `${dir}cam-${channelId}-${Math.round(t)}.jpg`;
+      const r = await FileSystem.downloadAsync(
+        `${BASE_URL}/api/cam-clip/venues/${encodeURIComponent(venueId)}/snapshot?ch=${channelId}&t=${Math.round(t)}`,
+        target,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      );
+      if (r.status < 200 || r.status >= 300) throw new Error("Không chụp được khung hình, thử lại.");
+      if (MediaLibrary?.saveToLibraryAsync) {
+        try {
+          const perm = MediaLibrary.requestPermissionsAsync ? await MediaLibrary.requestPermissionsAsync(true) : { granted: true };
+          if (perm?.granted) { await MediaLibrary.saveToLibraryAsync(r.uri); showToast("📸 Đã lưu ảnh vào thư viện"); return; }
+        } catch { /* rơi xuống chia sẻ */ }
+      }
+      setToast("");
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(r.uri, { mimeType: "image/jpeg", UTI: "public.jpeg" });
+    } catch (e: any) {
+      showToast(e?.message || "Không chụp được khung hình");
+    } finally {
+      setSnapBusy(false);
+    }
+  }, [snapBusy, venueId, channelId, token, showToast]);
+
+  // Clip kèm màn kết + link chia sẻ (khổ ngang hoặc dọc 9:16 quanh vùng đang phóng to).
+  const [createShare] = useCreateCamClipShareMutation();
+  const [shareId, setShareId] = useState("");
+  const shareQ = useCamClipShareQuery(shareId, { skip: !shareId, pollingInterval: 3000 });
+  const share = shareQ.data as any;
+  const shareRunning = !!shareId && (!share || share.status === "queued" || share.status === "running");
+  const sharesQ = useMyCamClipSharesQuery(undefined, { skip: !venueId });
+  useEffect(() => {
+    if (!share || !shareId) return;
+    if (share.status === "done") { showToast("🎬 Clip kèm màn kết đã sẵn sàng — sao chép link bên dưới", 3500); sharesQ.refetch(); }
+    else if (share.status === "failed") showToast(share.error || "Không tạo được clip chia sẻ", 3500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [share?.status]);
+  const makeShare = useCallback(async (r: CamCutResult, layout: "wide" | "tall") => {
+    if (!venueId) return;
+    try {
+      const crop = layout === "tall" || cropRef.current.zoom > 1.02 ? cropRef.current : { cx: 0.5, cy: 0.5, zoom: 1 };
+      const job: any = await createShare({ venueId, channelId, channelName, clipId: r.clipId, layout, crop }).unwrap();
+      setShareId(job._id);
+      showToast(layout === "tall" ? "🎬 Đang tạo clip khổ dọc kèm màn kết…" : "🎬 Đang tạo clip kèm màn kết…", 3000);
+    } catch (e: any) {
+      Alert.alert("Không tạo được", e?.data?.message || e?.message || "Thử lại sau.");
+    }
+  }, [venueId, channelId, channelName, createShare, showToast]);
+  const copyLink = useCallback(async (url: string) => {
+    await Clipboard.setStringAsync(url);
+    showToast("Đã sao chép link chia sẻ");
+  }, [showToast]);
+  const myShares = ((sharesQ.data as any[]) || []).filter((x) => x.channelId === channelId && x.status === "done").slice(0, 5);
+
+  // Tỉ số trận đang chấm trên sân thi đấu gắn với camera này.
+  const scoreQ = useCamClipChannelScoreQuery({ venueId, channelId }, { skip: !venueId, pollingInterval: 5000 });
+  const score = (scoreQ.data as CamScore | undefined) || null;
+
+  // Danh sách camera để chuyển sân (theo phạm vi được cấp).
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const allowedKey = (venueAccess?.cameras || []).join(",");
+  useEffect(() => {
+    if (!baseUrl) return;
+    fetchChannels(baseUrl).then((list) => {
+      const allowed = venueAccess?.cameras;
+      setChannels(Array.isArray(allowed) && allowed.length ? list.filter((c) => allowed.includes(c.id)) : list);
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseUrl, allowedKey]);
+  const switchPending = useRef<null | { at?: number }>(null);
+  const switchChannel = useCallback((dir: 1 | -1) => {
+    if (channels.length < 2 || recId) { if (recId) showToast("Dừng ghi trước khi chuyển sân"); return; }
+    const idx = Math.max(0, channels.findIndex((c) => c.id === channelId));
+    const next = channels[(idx + dir + channels.length) % channels.length];
+    switchPending.current = { at: previewMode === "playback" ? nowFrame() : undefined };
+    stopPreview();
+    setPhase("idle"); setResults([]); setShareId("");
+    setChState({ id: next.id, name: next.name });
+    showToast(`📹 ${next.name}`);
+  }, [channels, channelId, recId, previewMode, nowFrame, stopPreview, showToast]);
+  useEffect(() => {
+    const pend = switchPending.current;
+    if (!pend) return;
+    switchPending.current = null;
+    if (pend.at) startPlaybackAt(new Date(pend.at)); else openPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId]);
+  const openMulti = useCallback(() => {
+    setFullscreen(false);
+    router.push({ pathname: "/clip-cam/multi", params: { base: baseUrl, venueName: String(venueName || ""), cams: allowedKey } } as any);
+  }, [baseUrl, venueName, allowedKey]);
+  const openVar = useCallback((r: CamCutResult) => {
+    setFullscreen(false);
+    router.push({ pathname: "/var/create", params: { base: baseUrl, clipId: r.clipId, chId: String(channelId), chName: channelName, venueName: String(venueName || "") } } as any);
+  }, [baseUrl, channelId, channelName, venueName]);
+
+  // Mở toàn màn hình: chưa xem thì bật luồng luôn.
+  const openFullscreen = useCallback(() => {
+    if (!manifest && !previewBusy) openPreview();
+    setFullscreen(true);
+  }, [manifest, previewBusy, openPreview]);
+  useEffect(() => {
+    if (fsParam === "1" && !manifest && !previewBusy) openPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const busy = phase === "creating" || phase === "running";
   const range = selectedRange();
   const selectedSeconds = Math.max(0, Math.round((range.end.getTime() - range.start.getTime()) / 1000));
@@ -581,12 +679,24 @@ export default function ClipCutScreen() {
         ...((C.isV2 || IS_V3) ? { headerBackVisible: false, headerTitleAlign: "center", headerLeft: () => <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={() => router.back()} style={styles.headerBack}><Ionicons name="chevron-back" size={24} color={C.text} /></Pressable>, headerTitle: () => <View style={{ alignItems: "center", maxWidth: Math.max(150, rsp.width - 145) }}><Text numberOfLines={1} style={{ color: C.text, fontSize: 18, fontWeight: "800" }}>{channelName}</Text><Text numberOfLines={1} style={{ color: C.sub, fontSize: 12, marginTop: 3 }}>{String(venueName || "")}</Text></View> } : {}),
       }} />
       <ScrollView testID="camera-cut-scroll" contentContainerStyle={[styles.content, rsp.isWide && { maxWidth: rsp.contentMaxWidth }]}>
-        {manifest ? <CameraPlayback key={manifest} ref={playerRef} uri={manifest} mode={previewMode} originMs={playbackOrigin} autoPlay={autoPlay} C={C} onPlayingChange={setPlaying} /> : (
+        {manifest ? <CameraPlayback ref={playerRef} player={player} mode={previewMode} originMs={playbackOrigin} C={C} onPlayingChange={setPlaying} onFullscreen={openFullscreen} hideVideo={fullscreen} /> : (
           <Pressable accessibilityRole="button" accessibilityLabel={replayOnly ? "Xem lại camera" : "Xem trực tiếp camera"} onPress={openPreview} disabled={previewBusy} style={styles.thumbWrap}>
             {!replayOnly && <Image source={{ uri: thumbnailUrl(baseUrl, channelId) }} style={styles.thumb} resizeMode="cover" />}
             <View style={styles.previewOverlay}>{previewBusy ? <ActivityIndicator color="#fff" /> : <><Ionicons name={replayOnly ? "play-back-circle" : "play-circle"} size={48} color="#fff" /><Text style={{ color: "#fff", marginTop: 6, fontWeight: "700" }}>{replayOnly ? `Xem lại lúc ${hhmmss(scrubTime)}` : "Xem trực tiếp"}</Text>{replayOnly && <Text style={{ color: "#fff", marginTop: 4, fontSize: 12, opacity: 0.85 }}>{`Chỉ xem được video cũ hơn ${replayDelayMin} phút`}</Text>}</>}</View>
           </Pressable>
         )}
+        {score?.match ? (
+          <View style={[styles.scoreRow, { borderColor: C.border, backgroundColor: C.card }]}>
+            <Ionicons name="trophy-outline" size={16} color={C.primary} />
+            <Text numberOfLines={1} style={{ color: C.text, fontWeight: "700", flex: 1, fontSize: 13 }}>{`${score.match.teamA}  vs  ${score.match.teamB}`}</Text>
+            <Text style={{ color: C.primary, fontWeight: "900", fontSize: 15 }}>{score.match.games.map((g) => `${g.a}-${g.b}`).join("  ") || "0-0"}</Text>
+          </View>
+        ) : null}
+        <View style={styles.toolRow}>
+          <Pressable accessibilityRole="button" onPress={openFullscreen} style={[styles.toolBtn, { borderColor: C.border, backgroundColor: C.card }]}><Ionicons name="expand-outline" size={18} color={C.primary} /><Text style={[styles.toolTxt, { color: C.text }]}>Toàn màn hình</Text></Pressable>
+          {!replayOnly && channels.length > 1 && <Pressable accessibilityRole="button" onPress={openMulti} style={[styles.toolBtn, { borderColor: C.border, backgroundColor: C.card }]}><Ionicons name="grid-outline" size={18} color={C.primary} /><Text style={[styles.toolTxt, { color: C.text }]}>Nhiều sân</Text></Pressable>}
+          {!noRangeCut && !!venueId && <Pressable accessibilityRole="button" disabled={snapBusy} onPress={() => void takeSnapshot(nowFrame())} style={[styles.toolBtn, { borderColor: C.border, backgroundColor: C.card, opacity: snapBusy ? 0.5 : 1 }]}>{snapBusy ? <ActivityIndicator size="small" color={C.primary} /> : <Ionicons name="camera-outline" size={18} color={C.primary} />}<Text style={[styles.toolTxt, { color: C.text }]}>Chụp ảnh</Text></Pressable>}
+        </View>
         <View testID="camera-playback-controls" style={styles.playbackControls}>
           <Pressable accessibilityRole="button" accessibilityLabel="Lùi 30 giây" disabled={previewBusy} onPress={() => jumpPlayback(-30)} style={[styles.jumpControl, { opacity: previewBusy ? 0.45 : 1 }]}><View style={styles.jumpCircle}><Ionicons name="refresh-outline" size={36} color={C.text} style={{ transform: [{ scaleX: -1 }] }} /><Text style={styles.jumpNumber}>30</Text></View><Text style={styles.jumpLabel}>Lùi 30 giây</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={manifest ? playing ? "Tạm dừng video" : "Tiếp tục phát video" : "Phát camera"} disabled={previewBusy} onPress={() => manifest ? playerRef.current?.toggle() : openPreview()} style={[styles.playControl, { opacity: previewBusy ? 0.5 : 1 }]}>{previewBusy ? <ActivityIndicator color={C.onPrimary} /> : <Ionicons name={manifest && playing ? "pause" : "play"} size={30} color={C.onPrimary} />}</Pressable>
@@ -609,7 +719,7 @@ export default function ClipCutScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Dịch dòng thời gian về sau" onPress={() => shiftWin(0.5)} style={styles.tlNav}><Ionicons name="chevron-forward" size={20} color={C.text} /></Pressable>
         </View></View>
         <View style={styles.timeRow}><Text testID="camera-selected-time" style={{ color: C.primary, fontWeight: "800", fontSize: 23 }}>{hhmmss(scrubTime)}</Text><View style={styles.dateChip}><Ionicons name="calendar-outline" size={15} color={C.sub} /><Text style={{ color: C.sub, fontSize: 12 }}>{pad2(scrubTime.getDate())}/{pad2(scrubTime.getMonth() + 1)}</Text></View></View>
-        <Timeline C={C} winStart={winStart} winMs={winMs} scrubTime={scrubTime} rangeEnd={range.end} onScrub={(d: Date) => setScrubTime(new Date(Math.min(d.getTime(), nowCap())))} onCommit={startPlaybackAt} onZoom={onZoom} />
+        <CamTimeline C={C} winStart={winStart} winMs={winMs} scrubTime={scrubTime} rangeEnd={range.end} onScrub={(d: Date) => setScrubTime(new Date(Math.min(d.getTime(), nowCap())))} onCommit={startPlaybackAt} onZoom={onZoom} markers={marks} onMarkerPress={(m) => startPlaybackAt(new Date(m - 5000))} />
         <Text style={styles.hint}>Kéo để tua · Chụm 2 ngón để phóng to/thu nhỏ · {Math.round(winMs / 60000)} phút</Text>
 
         {!noRangeCut && <>
@@ -655,6 +765,30 @@ export default function ClipCutScreen() {
                 <Text style={{ color: C.onPrimary, fontWeight: "700", marginLeft: 6 }}>Tải / Chia sẻ</Text>
               </Pressable>
             </View>
+            {!!venueId && (
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+                <Pressable accessibilityRole="button" disabled={shareRunning} onPress={() => void makeShare(results[0], "wide")} style={[styles.resBtn, { backgroundColor: C.card, borderWidth: 1, borderColor: C.primary, opacity: shareRunning ? 0.5 : 1 }]}>
+                  <Ionicons name="link" size={16} color={C.primary} />
+                  <Text style={{ color: C.primary, fontWeight: "700", marginLeft: 6 }}>Link + màn kết</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" disabled={shareRunning} onPress={() => void makeShare(results[0], "tall")} style={[styles.resBtn, { backgroundColor: C.card, borderWidth: 1, borderColor: C.primary, opacity: shareRunning ? 0.5 : 1 }]}>
+                  <Ionicons name="phone-portrait-outline" size={16} color={C.primary} />
+                  <Text style={{ color: C.primary, fontWeight: "700", marginLeft: 6 }}>Khổ dọc 9:16</Text>
+                </Pressable>
+              </View>
+            )}
+            {!!shareId && (
+              <View style={[styles.shareBox, { borderColor: C.border, backgroundColor: C.card }]}>
+                {shareRunning ? (
+                  <><ActivityIndicator size="small" color={C.primary} /><Text style={{ color: C.sub, marginLeft: 8, flex: 1, fontSize: 12.5 }}>Đang ghép màn kết và lưu lên storage.pickletour.vn…</Text></>
+                ) : share?.status === "done" ? (
+                  <><Ionicons name="link" size={16} color={C.primary} /><Text numberOfLines={1} style={{ color: C.text, marginLeft: 8, flex: 1, fontSize: 12.5 }}>{String(share.shareUrl).replace(/^https?:\/\//, "")}</Text>
+                    <Pressable onPress={() => void copyLink(share.shareUrl)} style={[styles.shareBtn, { backgroundColor: C.primary }]}><Text style={{ color: C.onPrimary, fontWeight: "700" }}>Sao chép</Text></Pressable></>
+                ) : (
+                  <><Ionicons name="alert-circle" size={16} color={C.redText} /><Text style={{ color: C.redText, marginLeft: 8, flex: 1, fontSize: 12.5 }}>{share?.error || "Không tạo được, thử lại."}</Text></>
+                )}
+              </View>
+            )}
             {varOn ? (
               <Pressable
                 accessibilityRole="button"
@@ -703,6 +837,23 @@ export default function ClipCutScreen() {
           </View>
         )}
 
+        {/* Link chia sẻ (clip kèm màn kết) của camera này */}
+        {myShares.length > 0 && (
+          <View style={{ marginTop: 24 }}>
+            <Text style={styles.sectionTitle}>Link chia sẻ gần đây</Text>
+            {myShares.map((x: any) => (
+              <View key={x._id} style={{ flexDirection: "row", alignItems: "center", padding: 12, borderWidth: 1, borderRadius: 13, borderColor: C.border, backgroundColor: C.card, marginBottom: 8, gap: 10 }}>
+                <Ionicons name={x.layout === "tall" ? "phone-portrait-outline" : "tablet-landscape-outline"} size={20} color={C.sub} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: C.text, fontWeight: "600", fontSize: 13 }}>{String(x.shareUrl).replace(/^https?:\/\//, "")}</Text>
+                  <Text style={{ color: C.muted, fontSize: 11 }}>{`${x.layout === "tall" ? "Khổ dọc" : "Khổ ngang"} · ${Math.round(x.durationSec || 0)} giây`}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Sao chép link" onPress={() => void copyLink(x.shareUrl)} hitSlop={10} style={{ padding: 8 }}><Ionicons name="copy-outline" size={20} color={C.primary} /></Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
         {/* Lịch sử clip camera này */}
         {history.length > 0 && (
           <View style={{ marginTop: 24 }}>
@@ -713,6 +864,58 @@ export default function ClipCutScreen() {
           </View>
         )}
       </ScrollView>
+
+      <CamFullscreenPlayer
+        visible={fullscreen}
+        onClose={() => setFullscreen(false)}
+        C={C}
+        player={player}
+        hasStream={!!manifest}
+        busy={previewBusy}
+        mode={previewMode}
+        originMs={playbackOrigin}
+        playing={playing}
+        title={channelName}
+        subtitle={String(venueName || "")}
+        replayOnly={replayOnly}
+        noRangeCut={noRangeCut}
+        nowCap={nowCap}
+        winStart={winStart}
+        winMs={winMs}
+        scrubTime={scrubTime}
+        onScrub={(d: Date) => setScrubTime(new Date(Math.min(d.getTime(), nowCap())))}
+        onCommit={startPlaybackAt}
+        onZoom={onZoom}
+        onTogglePlay={() => (manifest ? playerRef.current?.toggle() : openPreview())}
+        onJump={jumpPlayback}
+        onGoLive={() => void launchPreview("live", new Date())}
+        rec={{ active: !!recId, seconds: recSec, busy: recBusy }}
+        onToggleRecord={() => void toggleRecord()}
+        onSaveLast={onSaveLast}
+        onCutRange={(a, b) => void onCut({ start: new Date(a), end: new Date(b) })}
+        onPreviewRange={onPreviewRange}
+        job={{ busy, pct, text: statusText, results: phase === "done" ? results : [], error: phase === "error" ? statusText : "" }}
+        onResultSave={(r) => void saveToAlbum(r.clipId, r.name)}
+        onResultShare={(r) => void shareClip(r.clipId, r.name)}
+        onResultLink={venueId ? (r, layout) => void makeShare(r, layout) : undefined}
+        onResultVar={varOn ? openVar : undefined}
+        onDismissResult={() => { setPhase("idle"); setResults([]); }}
+        marks={marks}
+        onAddMark={(t) => void onAddMark(t)}
+        onRemoveMark={(t) => void onRemoveMark(t)}
+        onCutMark={onCutMark}
+        onSnapshot={(t) => void takeSnapshot(t)}
+        snapshotBusy={snapBusy || !venueId}
+        onPrevChannel={channels.length > 1 ? () => switchChannel(-1) : undefined}
+        onNextChannel={channels.length > 1 ? () => switchChannel(1) : undefined}
+        onMultiView={!replayOnly && channels.length > 1 ? openMulti : undefined}
+        score={score}
+        onCropChange={(c) => { cropRef.current = c; }}
+        toast={fullscreen ? toast : ""}
+      />
+      {!fullscreen && !!toast && (
+        <View pointerEvents="none" style={styles.toast}><Text style={{ color: "#F0F6FF", fontWeight: "700" }}>{toast}</Text></View>
+      )}
 
       {/* Overlay tiến trình tải (clip nặng) */}
       {sharing && (
@@ -817,4 +1020,10 @@ const mkStyles = (C: ThemeTokens) =>
     dlOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(2,6,23,0.55)", alignItems: "center", justifyContent: "center" },
     dlCard: { borderRadius: 16, paddingVertical: 26, paddingHorizontal: 32, alignItems: "center", minWidth: 220 },
     shareBtn: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
+    scoreRow: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, marginTop: 10 },
+    toolRow: { flexDirection: "row", gap: 8, marginTop: 10 },
+    toolBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderRadius: 12, paddingVertical: 10 },
+    toolTxt: { fontWeight: "700", fontSize: 12.5 },
+    shareBox: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 10 },
+    toast: { position: "absolute", bottom: 30, alignSelf: "center", backgroundColor: "rgba(2,14,29,0.9)", borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
   });

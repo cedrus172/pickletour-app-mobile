@@ -347,6 +347,7 @@ export const apiSlice = createApi({
   baseQuery,
   tagTypes: [
     "Story",
+    "CamClipShare",
     "Fanpage",
     "VarJob",
     "OrganizeRequest",
