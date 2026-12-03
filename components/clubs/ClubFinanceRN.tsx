@@ -807,6 +807,23 @@ export default function ClubFinanceRN({ club, canManage }: { club: any; canManag
                   <Text numberOfLines={1} style={{ color: K.text, fontSize: 15, fontWeight: "700" }}>
                     {t.category || "Khác"}
                   </Text>
+                  {t.member ? (
+                    // Người đóng / người liên quan (VD phí hội viên): họ tên + biệt danh
+                    <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4, minWidth: 0 }}>
+                      <KAvatar
+                        uri={t.member.avatar}
+                        name={t.member.name || t.member.fullName || t.member.nickname || "?"}
+                        size={18}
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text numberOfLines={1} style={{ color: K.text, fontSize: 13.5, fontWeight: "600", flexShrink: 1 }}>
+                        {t.member.name || t.member.fullName || t.member.nickname || "Thành viên"}
+                        {t.member.nickname && t.member.nickname !== (t.member.name || t.member.fullName) ? (
+                          <Text style={{ color: K.sub, fontWeight: "400" }}>{` · ${t.member.nickname}`}</Text>
+                        ) : null}
+                      </Text>
+                    </View>
+                  ) : null}
                   <Text numberOfLines={1} style={{ color: K.sub, fontSize: 12.5, marginTop: 2 }}>
                     {dayjs(t.occurredAt).format("DD/MM/YYYY")}
                     {` · ${methodLabel(t.method)}`}
