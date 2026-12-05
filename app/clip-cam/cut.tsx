@@ -30,7 +30,7 @@ import { BASE_URL } from "@/slices/apiSlice";
 import { useCamClipChannelScoreQuery, useCamClipShareQuery, useCreateCamClipShareMutation, useMyCamClipSharesQuery } from "@/slices/camClipApiSlice";
 import { addMark, getMarks, removeMark } from "@/utils/camBookmarks";
 import { useClipCameraAccess } from "@/hooks/useClipCameraPreviews";
-import { cameraCutRange, cameraHistoryTitle, cameraSeekTarget } from "@/utils/clipPlayback";
+import { cameraCutRange, cameraFrameTime, cameraHistoryTitle, cameraSeekTarget } from "@/utils/clipPlayback";
 import {
   addHistory,
   clipDownloadUrl,
@@ -242,6 +242,59 @@ export default function ClipCutScreen() {
     setStart((st) => (st.getTime() > cap - 60_000 ? new Date(cap - 5 * 60000) : st));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [replayOnly, replayDelayMin]);
+
+  // Xem lại: mốc trên "Tua theo dòng thời gian" chạy theo khung đang phát (mỗi giây một lần).
+  // Đang kéo tay → tạm dừng đồng bộ 2 giây để không giật ngược con trỏ. Toàn màn hình tự lo dòng thời gian riêng.
+  const userScrubUntil = useRef(0);
+  const onInlineScrub = useCallback((d: Date) => {
+    userScrubUntil.current = Date.now() + 2000;
+    setScrubTime(new Date(Math.min(d.getTime(), nowCap())));
+  }, [nowCap]);
+  useEffect(() => {
+    if (!manifest || previewMode !== "playback" || fullscreen) return;
+    let lastSec = 0;
+    const sub = player.addListener("timeUpdate", (e) => {
+      if (Date.now() < userScrubUntil.current) return;
+      const t = Math.min(cameraFrameTime("playback", playbackOrigin, e.currentTime, e.currentLiveTimestamp, e.currentOffsetFromLive), nowCap());
+      const sec = Math.floor(t / 1000);
+      if (sec === lastSec) return;
+      lastSec = sec;
+      setScrubTime(new Date(t));
+      setWinStart((w) => (t < w.getTime() || t > w.getTime() + winMs * 0.95 ? new Date(Math.min(t - winMs / 2, nowCap() - winMs * 0.5)) : w));
+    });
+    return () => sub.remove();
+  }, [manifest, previewMode, fullscreen, player, playbackOrigin, winMs, nowCap]);
+
+  // Máy Pi tự đóng luồng HLS sau ~2 phút không ai tải (vd tạm dừng lâu) → player báo lỗi, khung đen.
+  // Luồng chết hoặc bấm phát lại sau khi dừng lâu → mở luồng mới đúng mốc đang xem.
+  const lastFrameRef = useRef(0);
+  const pausedAtRef = useRef(0);
+  const recoveringRef = useRef(false);
+  const relaunchHere = useCallback(() => {
+    if (recoveringRef.current) return;
+    recoveringRef.current = true;
+    setTimeout(() => { recoveringRef.current = false; }, 5000);
+    const t = lastFrameRef.current;
+    if (previewMode === "playback" && t) startPlaybackAt(new Date(t), true);
+    else if (replayOnly) startPlaybackAt(new Date(nowCap()), true);
+    else void launchPreview("live", new Date());
+  }, [previewMode, launchPreview, startPlaybackAt, replayOnly, nowCap]);
+  useEffect(() => {
+    if (!manifest) return;
+    pausedAtRef.current = 0;
+    const st = player.addListener("statusChange", ({ status }) => { if (status === "error") relaunchHere(); });
+    const tu = player.addListener("timeUpdate", (e) => {
+      lastFrameRef.current = cameraFrameTime(previewMode, playbackOrigin, e.currentTime, e.currentLiveTimestamp, e.currentOffsetFromLive);
+    });
+    const pc = player.addListener("playingChange", ({ isPlaying }) => { pausedAtRef.current = isPlaying ? 0 : Date.now(); });
+    return () => { st.remove(); tu.remove(); pc.remove(); };
+  }, [manifest, player, previewMode, playbackOrigin, relaunchHere]);
+  const togglePlay = useCallback(() => {
+    if (!manifest) { openPreview(); return; }
+    const paused = !player.playing;
+    if (paused && (player.status === "error" || (pausedAtRef.current && Date.now() - pausedAtRef.current > 100_000))) { relaunchHere(); return; }
+    playerRef.current?.toggle();
+  }, [manifest, player, openPreview, relaunchHere]);
 
   const shiftWin = useCallback((frac: number) => {
     setWinStart((w) => {
@@ -699,7 +752,7 @@ export default function ClipCutScreen() {
         </View>
         <View testID="camera-playback-controls" style={styles.playbackControls}>
           <Pressable accessibilityRole="button" accessibilityLabel="Lùi 30 giây" disabled={previewBusy} onPress={() => jumpPlayback(-30)} style={[styles.jumpControl, { opacity: previewBusy ? 0.45 : 1 }]}><View style={styles.jumpCircle}><Ionicons name="refresh-outline" size={36} color={C.text} style={{ transform: [{ scaleX: -1 }] }} /><Text style={styles.jumpNumber}>30</Text></View><Text style={styles.jumpLabel}>Lùi 30 giây</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={manifest ? playing ? "Tạm dừng video" : "Tiếp tục phát video" : "Phát camera"} disabled={previewBusy} onPress={() => manifest ? playerRef.current?.toggle() : openPreview()} style={[styles.playControl, { opacity: previewBusy ? 0.5 : 1 }]}>{previewBusy ? <ActivityIndicator color={C.onPrimary} /> : <Ionicons name={manifest && playing ? "pause" : "play"} size={30} color={C.onPrimary} />}</Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={manifest ? playing ? "Tạm dừng video" : "Tiếp tục phát video" : "Phát camera"} disabled={previewBusy} onPress={togglePlay} style={[styles.playControl, { opacity: previewBusy ? 0.5 : 1 }]}>{previewBusy ? <ActivityIndicator color={C.onPrimary} /> : <Ionicons name={manifest && playing ? "pause" : "play"} size={30} color={C.onPrimary} />}</Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Tiến 30 giây" disabled={previewBusy} onPress={() => jumpPlayback(30)} style={[styles.jumpControl, { opacity: previewBusy ? 0.45 : 1 }]}><View style={styles.jumpCircle}><Ionicons name="refresh-outline" size={36} color={C.text} /><Text style={styles.jumpNumber}>30</Text></View><Text style={styles.jumpLabel}>Tiến 30 giây</Text></Pressable>
         </View>
         {(manifest || previewBusy) && <Pressable accessibilityRole="button" accessibilityLabel="Dừng xem" onPress={stopPreview} style={[styles.ghostBtn, { marginTop: 10 }]}><Ionicons name="stop-circle-outline" size={18} color={C.redText} /><Text style={{ color: C.redText, fontWeight: "700", marginLeft: 7 }}>Dừng xem</Text></Pressable>}
@@ -719,7 +772,7 @@ export default function ClipCutScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Dịch dòng thời gian về sau" onPress={() => shiftWin(0.5)} style={styles.tlNav}><Ionicons name="chevron-forward" size={20} color={C.text} /></Pressable>
         </View></View>
         <View style={styles.timeRow}><Text testID="camera-selected-time" style={{ color: C.primary, fontWeight: "800", fontSize: 23 }}>{hhmmss(scrubTime)}</Text><View style={styles.dateChip}><Ionicons name="calendar-outline" size={15} color={C.sub} /><Text style={{ color: C.sub, fontSize: 12 }}>{pad2(scrubTime.getDate())}/{pad2(scrubTime.getMonth() + 1)}</Text></View></View>
-        <CamTimeline C={C} winStart={winStart} winMs={winMs} scrubTime={scrubTime} rangeEnd={range.end} onScrub={(d: Date) => setScrubTime(new Date(Math.min(d.getTime(), nowCap())))} onCommit={startPlaybackAt} onZoom={onZoom} markers={marks} onMarkerPress={(m) => startPlaybackAt(new Date(m - 5000))} />
+        <CamTimeline C={C} winStart={winStart} winMs={winMs} scrubTime={scrubTime} rangeEnd={range.end} onScrub={onInlineScrub} onCommit={startPlaybackAt} onZoom={onZoom} markers={marks} onMarkerPress={(m) => startPlaybackAt(new Date(m - 5000))} />
         <Text style={styles.hint}>Kéo để tua · Chụm 2 ngón để phóng to/thu nhỏ · {Math.round(winMs / 60000)} phút</Text>
 
         {!noRangeCut && <>
@@ -867,7 +920,13 @@ export default function ClipCutScreen() {
 
       <CamFullscreenPlayer
         visible={fullscreen}
-        onClose={() => setFullscreen(false)}
+        onClose={() => {
+          if (previewMode === "playback" && manifest) setScrubTime(new Date(Math.min(nowFrame(), nowCap())));
+          // Gắn lại vào khung nhỏ làm player dừng → đang phát thì phát tiếp.
+          const wasPlaying = player.playing;
+          setFullscreen(false);
+          if (wasPlaying) setTimeout(() => { try { player.play(); } catch { /* đã đổi nguồn */ } }, 350);
+        }}
         C={C}
         player={player}
         hasStream={!!manifest}
@@ -886,7 +945,7 @@ export default function ClipCutScreen() {
         onScrub={(d: Date) => setScrubTime(new Date(Math.min(d.getTime(), nowCap())))}
         onCommit={startPlaybackAt}
         onZoom={onZoom}
-        onTogglePlay={() => (manifest ? playerRef.current?.toggle() : openPreview())}
+        onTogglePlay={togglePlay}
         onJump={jumpPlayback}
         onGoLive={() => void launchPreview("live", new Date())}
         rec={{ active: !!recId, seconds: recSec, busy: recBusy }}

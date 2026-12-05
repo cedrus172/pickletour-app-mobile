@@ -1,6 +1,6 @@
 // Dòng thời gian kéo-tua + chụm-để-zoom (như DMSS) dùng chung cho màn cắt và trình phát toàn màn hình.
 // Tuỳ chọn: mốc đánh dấu pha hay (markers) và 2 tay cầm chọn đoạn cắt (cutRange).
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { runOnJS } from "react-native-reanimated";
@@ -52,6 +52,8 @@ export default function CamTimeline({
     return clampN(((+t - winStart.getTime()) / winMs) * w, 0, w);
   };
 
+  // Hàm xử lý chỉ đọc ref → gói trong ref để cử chỉ tạo MỘT lần (tạo lại mỗi lần vẽ làm kéo bị giật).
+  const fns = useRef({ panBegin: (_x: number) => {}, panMove: (_x: number, _c: boolean) => {}, tapAt: (_x: number) => {}, pinchBegin: () => {}, pinchUpdate: (_s: number) => {} });
   const panBegin = (x: number) => {
     const r = cb.current.cutRange;
     dragRef.current = "scrub";
@@ -85,16 +87,24 @@ export default function CamTimeline({
   const pinchBegin = () => { baseRef.current = { ms: winRef.current.ms, center: winRef.current.s + winRef.current.ms / 2 }; };
   const pinchUpdate = (scale: number) => { cb.current.onZoom(baseRef.current.center, baseRef.current.ms / (scale || 1)); };
 
-  const panG = Gesture.Pan()
-    .activeOffsetX([-8, 8])
-    .onBegin((e) => runOnJS(panBegin)(e.x))
-    .onUpdate((e) => runOnJS(panMove)(e.x, false))
-    .onEnd((e) => runOnJS(panMove)(e.x, true));
-  const tapG = Gesture.Tap().maxDuration(400).onEnd((e) => runOnJS(tapAt)(e.x));
-  const pinchG = Gesture.Pinch()
-    .onBegin(() => runOnJS(pinchBegin)())
-    .onUpdate((e) => runOnJS(pinchUpdate)(e.scale));
-  const gesture = Gesture.Simultaneous(pinchG, Gesture.Race(panG, tapG));
+  fns.current = { panBegin, panMove, tapAt, pinchBegin, pinchUpdate };
+  const gesture = useMemo(() => {
+    const onBegin = (x: number) => fns.current.panBegin(x);
+    const onMove = (x: number, c: boolean) => fns.current.panMove(x, c);
+    const onTap = (x: number) => fns.current.tapAt(x);
+    const onPinchBegin = () => fns.current.pinchBegin();
+    const onPinch = (sc: number) => fns.current.pinchUpdate(sc);
+    const panG = Gesture.Pan()
+      .activeOffsetX([-8, 8])
+      .onBegin((e) => runOnJS(onBegin)(e.x))
+      .onUpdate((e) => runOnJS(onMove)(e.x, false))
+      .onEnd((e) => runOnJS(onMove)(e.x, true));
+    const tapG = Gesture.Tap().maxDuration(400).onEnd((e) => runOnJS(onTap)(e.x));
+    const pinchG = Gesture.Pinch()
+      .onBegin(() => runOnJS(onPinchBegin)())
+      .onUpdate((e) => runOnJS(onPinch)(e.scale));
+    return Gesture.Simultaneous(pinchG, Gesture.Race(panG, tapG));
+  }, []);
 
   // Vạch thời gian: theo giờ nếu cửa sổ rộng, theo 10 phút nếu zoom sâu.
   const stepMs = winMs <= 30 * 60000 ? 5 * 60000 : winMs <= 90 * 60000 ? 10 * 60000 : 3600000;

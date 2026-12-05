@@ -1,13 +1,13 @@
 // Trình phát toàn màn hình riêng cho Cắt Cam Sân: xoay ngang, chụm để phóng to góc sân, chạm đúp tua ±10 giây,
 // ghi trong lúc xem, lưu pha vừa rồi, cắt bằng 2 tay cầm, đánh dấu pha hay, xem chậm / từng khung hình,
 // chụp khung hình, chuyển sân, tỉ số trận và thu nhỏ vào góc (PiP).
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { VideoView, type VideoPlayer } from "expo-video";
 import * as ScreenOrientation from "expo-screen-orientation";
 // Trong Modal xoay ngang, Pressable của react-native không nhận chạm → dùng bản của gesture-handler.
-import { Directions, Gesture, GestureDetector, GestureHandlerRootView, Pressable, ScrollView } from "react-native-gesture-handler";
+import { Gesture, GestureDetector, GestureHandlerRootView, Pressable, ScrollView } from "react-native-gesture-handler";
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AppModal from "@/components/ui/AppModal";
@@ -170,13 +170,28 @@ function PlayerBody(p: Props) {
     });
     return () => sub.remove();
   }, [p.player, p.mode, p.originMs]);
+  // Kéo dòng thời gian: con trỏ theo ngón tay (state cục bộ, không bắt màn phía sau vẽ lại từng bước).
+  // Thả tay → mở luồng mới tại mốc đó; giữ con trỏ ở mốc mới tới khi video phát tới đó (tối đa 8 giây).
+  const [dragT, setDragT] = useState<number | null>(null);
+  const [hold, setHold] = useState<{ t: number; until: number } | null>(null);
+  useEffect(() => {
+    if (hold && (Math.abs(time - hold.t) < 3000 || Date.now() > hold.until)) setHold(null);
+  }, [time, hold]);
+  const shownT = dragT ?? hold?.t ?? time;
+  const commitAt = useCallback((t: Date) => {
+    setDragT(null);
+    setHold({ t: +t, until: Date.now() + 8000 });
+    p.onCommit(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.onCommit]);
+
   // Dòng thời gian trượt theo giờ đang xem (khung đang xem luôn nằm trong cửa sổ).
   const winS = p.winStart.getTime();
   useEffect(() => {
-    if (cutMode) return;
+    if (cutMode || dragT !== null || hold) return;
     if (time < winS || time > winS + p.winMs * 0.95) p.onZoom(time, p.winMs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Math.floor(time / 2000), winS, p.winMs, cutMode]);
+  }, [Math.floor(time / 2000), winS, p.winMs, cutMode, dragT, hold]);
   // Luồng mới (trực tiếp) không chạy nhanh được → về 1×.
   useEffect(() => {
     if (p.mode === "live" && speed > 1) { setSpeed(1); p.player.playbackRate = 1; }
@@ -213,40 +228,52 @@ function PlayerBody(p: Props) {
     const lim = ((sc - 1) * dim) / 2;
     return Math.max(-lim, Math.min(lim, v));
   };
-  const pinch = Gesture.Pinch()
-    .onUpdate((e) => {
-      const sc = Math.max(1, Math.min(6, savedScale.value * e.scale));
-      scale.value = sc;
-      tx.value = clampT(tx.value, sc, W);
-      ty.value = clampT(ty.value, sc, H);
-    })
-    .onEnd(() => {
-      savedScale.value = scale.value;
-      savedTx.value = tx.value;
-      savedTy.value = ty.value;
-      runOnJS(reportCrop)(scale.value, tx.value, ty.value);
-    });
-  const pan = Gesture.Pan()
-    .minPointers(1)
-    .averageTouches(true)
-    .onUpdate((e) => {
-      if (scale.value <= 1.01) return;
-      tx.value = clampT(savedTx.value + e.translationX, scale.value, W);
-      ty.value = clampT(savedTy.value + e.translationY, scale.value, H);
-    })
-    .onEnd(() => {
-      savedTx.value = tx.value;
-      savedTy.value = ty.value;
-      if (scale.value > 1.01) runOnJS(reportCrop)(scale.value, tx.value, ty.value);
-    });
   const jumpSide = (x: number) => { p.onJump(x < W / 2 ? -10 : 10); bump(); };
   const toggleControls = () => setControls((v) => { if (!v) bump(); return !v; });
-  const doubleTap = Gesture.Tap().numberOfTaps(2).maxDelay(260).onEnd((e) => runOnJS(jumpSide)(e.x));
-  const singleTap = Gesture.Tap().onEnd(() => runOnJS(toggleControls)());
   const swipe = (dir: "prev" | "next") => { if (dir === "prev") p.onPrevChannel?.(); else p.onNextChannel?.(); };
-  const flingL = Gesture.Fling().direction(Directions.LEFT).onEnd(() => { if (scale.value <= 1.01) runOnJS(swipe)("next"); });
-  const flingR = Gesture.Fling().direction(Directions.RIGHT).onEnd(() => { if (scale.value <= 1.01) runOnJS(swipe)("prev"); });
-  const gesture = Gesture.Simultaneous(pinch, pan, flingL, flingR, Gesture.Exclusive(doubleTap, singleTap));
+  // Cử chỉ tạo MỘT lần theo kích thước màn (tạo lại mỗi lần vẽ — 2 lần/giây theo giờ video — làm giật).
+  const fns = useRef({ jumpSide, toggleControls, swipe, reportCrop });
+  fns.current = { jumpSide, toggleControls, swipe, reportCrop };
+  const gesture = useMemo(() => {
+    const onJumpSide = (x: number) => fns.current.jumpSide(x);
+    const onToggle = () => fns.current.toggleControls();
+    const onSwipe = (d: "prev" | "next") => fns.current.swipe(d);
+    const onCrop = (sc: number, x: number, y: number) => fns.current.reportCrop(sc, x, y);
+    const pinch = Gesture.Pinch()
+      .onUpdate((e) => {
+        const sc = Math.max(1, Math.min(6, savedScale.value * e.scale));
+        scale.value = sc;
+        tx.value = clampT(tx.value, sc, W);
+        ty.value = clampT(ty.value, sc, H);
+      })
+      .onEnd(() => {
+        savedScale.value = scale.value;
+        savedTx.value = tx.value;
+        savedTy.value = ty.value;
+        runOnJS(onCrop)(scale.value, tx.value, ty.value);
+      });
+    const pan = Gesture.Pan()
+      .minPointers(1)
+      .averageTouches(true)
+      .onUpdate((e) => {
+        if (scale.value <= 1.01) return;
+        tx.value = clampT(savedTx.value + e.translationX, scale.value, W);
+        ty.value = clampT(savedTy.value + e.translationY, scale.value, H);
+      })
+      .onEnd((e) => {
+        // Không phóng to: vuốt NHANH và đủ xa theo chiều ngang mới đổi sân (kéo chậm / kéo nhầm không đổi).
+        if (scale.value <= 1.01 && Math.abs(e.velocityX) > 1500 && Math.abs(e.translationX) > 90 && Math.abs(e.translationY) < 70) {
+          runOnJS(onSwipe)(e.translationX < 0 ? "next" : "prev");
+        }
+        savedTx.value = tx.value;
+        savedTy.value = ty.value;
+        if (scale.value > 1.01) runOnJS(onCrop)(scale.value, tx.value, ty.value);
+      });
+    const doubleTap = Gesture.Tap().numberOfTaps(2).maxDelay(260).onEnd((e) => runOnJS(onJumpSide)(e.x));
+    const singleTap = Gesture.Tap().onEnd(() => runOnJS(onToggle)());
+    return Gesture.Simultaneous(pinch, pan, Gesture.Exclusive(doubleTap, singleTap));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [W, H]);
   const vidStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }] }));
   const resetZoom = () => {
     scale.value = withTiming(1); tx.value = withTiming(0); ty.value = withTiming(0);
@@ -330,7 +357,7 @@ function PlayerBody(p: Props) {
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.mode === "live" ? P.red : P.cyan }} />
               <Text style={{ color: P.text, fontSize: 12, fontWeight: "800" }}>{p.mode === "live" ? "TRỰC TIẾP" : "XEM LẠI · về trực tiếp"}</Text>
             </Pressable>
-            <View style={[s.glass, s.badge]}><Text style={{ color: P.text, fontSize: 13, fontWeight: "800" }}>{hhmmss(time)}</Text></View>
+            <View style={[s.glass, s.badge]}><Text style={{ color: P.text, fontSize: 13, fontWeight: "800" }}>{hhmmss(shownT)}</Text></View>
             {!!p.onMultiView && <Btn icon="grid-outline" label="Nhiều sân" onPress={p.onMultiView} />}
             <Btn icon="albums-outline" label="Thu nhỏ" onPress={startPip} />
           </View>
@@ -406,7 +433,7 @@ function PlayerBody(p: Props) {
                 {[...p.marks].reverse().map((m) => (
                   <View key={m} style={s.markRow}>
                     <Text style={{ color: P.text, fontWeight: "800", flex: 1 }}>{hhmmss(m)}</Text>
-                    <Pressable onPress={() => { setPanel(null); p.onCommit(new Date(m - 5000)); }} style={s.markBtn}><Ionicons name="play" size={15} color={P.text} /></Pressable>
+                    <Pressable onPress={() => { setPanel(null); commitAt(new Date(m - 5000)); }} style={s.markBtn}><Ionicons name="play" size={15} color={P.text} /></Pressable>
                     {!p.noRangeCut && <Pressable disabled={p.job.busy} onPress={() => { setPanel(null); p.onCutMark(m); }} style={[s.markBtn, { backgroundColor: P.volt }]}><Ionicons name="cut" size={15} color="#0B1B3A" /></Pressable>}
                     <Pressable onPress={() => p.onRemoveMark(m)} style={s.markBtn}><Ionicons name="trash-outline" size={15} color={P.red} /></Pressable>
                   </View>
@@ -476,13 +503,13 @@ function PlayerBody(p: Props) {
               height={52}
               winStart={p.winStart}
               winMs={p.winMs}
-              scrubTime={new Date(time)}
-              rangeEnd={new Date(time)}
-              onScrub={p.onScrub}
-              onCommit={(t) => { p.onCommit(t); bump(); }}
+              scrubTime={new Date(shownT)}
+              rangeEnd={new Date(shownT)}
+              onScrub={(t) => setDragT(Math.min(+t, p.nowCap()))}
+              onCommit={(t) => { commitAt(new Date(Math.min(+t, p.nowCap()))); bump(); }}
               onZoom={p.onZoom}
               markers={p.marks}
-              onMarkerPress={(m) => p.onCommit(new Date(m - 5000))}
+              onMarkerPress={(m) => commitAt(new Date(m - 5000))}
               cutRange={cutMode ? cut : null}
               onCutRange={(a, b) => setCut({ start: a, end: Math.min(b, p.nowCap()) })}
             />
