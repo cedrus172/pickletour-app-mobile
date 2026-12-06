@@ -966,8 +966,12 @@ function computeGroupTablesForBracket(bracket, matches, eventType, tiebreakByDra
       const ny0 = safePairNick(y.pair, eventType) || "";
       return nx0.localeCompare(ny0);
     }
-    if (y.setDiff !== x.setDiff) return y.setDiff - x.setDiff;
+    // Cùng thứ tự với backend khi đẩy đội vào vòng knock-out
+    // (autoFeedGroupRank): điểm → hiệu số điểm → tổng điểm ghi được.
+    // Không xét hiệu số ván: trận 1 ván thì nó = thắng − thua, giữa giải sẽ
+    // dìm đội đã đá nhiều trận hơn dù hiệu số điểm cao hơn.
     if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
+    if (y.pf !== x.pf) return y.pf - x.pf;
     const nx = safePairNick(x.pair, eventType) || "";
     const ny = safePairNick(y.pair, eventType) || "";
     return nx.localeCompare(ny);
