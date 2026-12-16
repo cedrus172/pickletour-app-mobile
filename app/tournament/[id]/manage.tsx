@@ -2462,6 +2462,17 @@ function ManageScreen() {
           const wa = bucketWeight(a);
           const wb = bucketWeight(b);
           if (wa !== wb) return wa - wb;
+          // Trận đang đấu / đã gán sân: xếp theo tên sân tự nhiên (A1, A2, A3, A5, B1…).
+          if (wa <= 1) {
+            const ca = courtNameOf(a).trim();
+            const cb = courtNameOf(b).trim();
+            if (ca && cb) {
+              const byCourt = ca.localeCompare(cb, "vi", { numeric: true, sensitivity: "base" });
+              if (byCourt !== 0) return byCourt;
+            } else if (!!ca !== !!cb) {
+              return ca ? -1 : 1;
+            }
+          }
           return secondaryCmp(a, b);
         });
     },
