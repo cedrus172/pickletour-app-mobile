@@ -557,6 +557,47 @@ export default function AssignCourtSheet({
   const currentStationId = sid(currentStation?._id);
   const queuedStation = queuedInfo?.station || null;
   const queuedStationId = sid(queuedStation?._id);
+
+  // Cụm chia khu (tên sân dạng "A1", "Sân B3"…): gom sân theo chữ cái đầu để chọn khu bằng tab.
+  const stationZones = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const station of stations) {
+      const name = text(station?.name).trim().replace(/^sân\s+/i, "");
+      const m = name.match(/^([A-Za-z]{1,2})\s*-?\s*\d+$/);
+      if (!m) return [];
+      const zone = m[1].toUpperCase();
+      if (!map.has(zone)) map.set(zone, []);
+      map.get(zone)!.push(station);
+    }
+    if (map.size < 2) return [];
+    return [...map.entries()].map(([zone, list]) => ({
+      zone,
+      stations: list,
+      free: list.filter((st) => !sid(st?.currentMatch?._id || st?.currentMatch)).length,
+    }));
+  }, [stations]);
+  const [activeZone, setActiveZone] = useState("");
+  const zoneKey = stationZones.map((z) => z.zone).join(",");
+  const homeStationId = currentStationId || queuedStationId;
+  useEffect(() => {
+    if (!open || !stationZones.length) return;
+    const home = stationZones.find((z) =>
+      z.stations.some((st) => sid(st?._id) === homeStationId)
+    );
+    setActiveZone((prev) => {
+      if (home) return home.zone;
+      if (prev === "*" || stationZones.some((z) => z.zone === prev)) return prev;
+      return stationZones[0].zone;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, zoneKey, homeStationId, selectedClusterId]);
+  const visibleStations = useMemo(() => {
+    if (!stationZones.length || activeZone === "*") return stations;
+    return (stationZones.find((z) => z.zone === activeZone) || stationZones[0]).stations;
+  }, [stations, stationZones, activeZone]);
+  useEffect(() => {
+    setStationCardLayouts({});
+  }, [activeZone]);
   const queuedIndex = queuedInfo?.index ?? -1;
   const connectorStationId = currentStationId || queuedStationId;
   const sharedTournamentCount = Number(runtime?.sharedTournamentCount || 0);
@@ -1002,7 +1043,42 @@ export default function AssignCourtSheet({
                 </Text>
               </View>
             ) : null}
-            {stations.map(renderRuntimeStationCard)}
+            {stationZones.length ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[styles.clusterScroll, { paddingBottom: 10 }]}
+              >
+                {[...stationZones, { zone: "*", stations, free: -1 }].map((z) => {
+                  const picked = (activeZone || stationZones[0].zone) === z.zone;
+                  return (
+                    <Pressable
+                      key={z.zone}
+                      onPress={() => setActiveZone(z.zone)}
+                      style={[
+                        styles.clusterChip,
+                        {
+                          minWidth: 0,
+                          paddingVertical: 8,
+                          borderColor: picked ? t.colors.primary : t.colors.border,
+                          backgroundColor: picked ? t.chipInfoBg : t.colors.card,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: picked ? t.colors.primary : t.colors.text, fontWeight: "700" }}>
+                        {z.zone === "*" ? `Tất cả (${stations.length})` : `Khu ${z.zone}`}
+                      </Text>
+                      {z.zone !== "*" ? (
+                        <Text style={{ color: z.free ? t.chipInfoFg : t.muted, fontSize: 12 }}>
+                          {`${z.free}/${z.stations.length} trống`}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+            {visibleStations.map(renderRuntimeStationCard)}
             {!stations.length ? (
               <View style={[styles.infoBox, { backgroundColor: t.chipInfoBg, borderColor: t.chipInfoBd }]}>
                 <Text style={{ color: t.chipInfoFg }}>Chưa có sân vật lý trong cụm đã chọn.</Text>
