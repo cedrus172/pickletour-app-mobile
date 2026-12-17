@@ -10,13 +10,15 @@ import { useThemeTokens } from "@/hooks/useThemeTokens";
 import { useGetShopProductsQuery, useShopInfo } from "@/slices/shopApiSlice";
 import { useShopCart } from "@/hooks/useShopCart";
 import { CartButton, GW_RED, ProductCard, fmtVnd } from "@/components/shop/ShopUi";
+import ShopeeShopView from "@/components/shop/ShopeeShopView";
 
 export default function ShopScreen() {
   const C = useThemeTokens();
   const { width } = useWindowDimensions();
   const [cat, setCat] = useState("");
   const { data: shop, isLoading: loadingShop } = useShopInfo();
-  const { data, isFetching, refetch } = useGetShopProductsQuery(cat, { skip: !shop?.enabled });
+  const shopeeMode = shop?.source === "shopee";
+  const { data, isFetching, refetch } = useGetShopProductsQuery(cat, { skip: !shop?.enabled || shopeeMode });
   const cart = useShopCart();
   const products: any[] = data?.products || [];
   const cardW = Math.floor((Math.min(width, 720) - 16 * 2 - 12) / 2);
@@ -33,10 +35,14 @@ export default function ShopScreen() {
                 <Ionicons name="settings-outline" size={22} color={C.text} />
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Đơn hàng của tôi" hitSlop={10} onPress={() => router.push("/shop/orders" as any)} style={{ padding: 4 }}>
-              <Ionicons name="receipt-outline" size={23} color={C.text} />
-            </Pressable>
-            <CartButton count={cart.count} color={C.text} onPress={() => router.push("/shop/cart" as any)} />
+            {shopeeMode ? null : (
+              <>
+                <Pressable accessibilityRole="button" accessibilityLabel="Đơn hàng của tôi" hitSlop={10} onPress={() => router.push("/shop/orders" as any)} style={{ padding: 4 }}>
+                  <Ionicons name="receipt-outline" size={23} color={C.text} />
+                </Pressable>
+                <CartButton count={cart.count} color={C.text} onPress={() => router.push("/shop/cart" as any)} />
+              </>
+            )}
           </View>
         ),
       }}
@@ -58,6 +64,15 @@ export default function ShopScreen() {
         <Ionicons name="storefront-outline" size={42} color={C.sub} />
         <Text style={{ color: C.text, fontWeight: "800", marginTop: 10 }}>Gian hàng chưa mở</Text>
       </View>
+    );
+  }
+
+  if (shopeeMode) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["bottom"]}>
+        {header}
+        <ShopeeShopView shop={shop} C={C} />
+      </SafeAreaView>
     );
   }
 

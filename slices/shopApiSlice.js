@@ -10,6 +10,8 @@ export const shopApiSlice = apiSlice.injectEndpoints({
       providesTags: ["Shop"],
     }),
     getShopProduct: builder.query({ query: (id) => `/api/shop/products/${id}`, providesTags: ["Shop"] }),
+    // Chế độ Shopee: sản phẩm lấy từ shop Shopee (bấm → mở Shopee đặt hàng)
+    getShopeeProducts: builder.query({ query: () => "/api/shop/shopee", providesTags: ["Shop"], keepUnusedDataFor: 300 }),
     createShopOrder: builder.mutation({
       query: (body) => ({ url: "/api/shop/orders", method: "POST", body }),
       invalidatesTags: ["ShopOrder", "ShopManage"],
@@ -45,6 +47,7 @@ export const shopApiSlice = apiSlice.injectEndpoints({
 });
 
 export const {
+  useGetShopeeProductsQuery,
   useGetShopQuery,
   useGetShopProductsQuery,
   useGetShopProductQuery,
