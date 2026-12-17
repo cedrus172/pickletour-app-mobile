@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import { TextInput } from "@/components/ui/i18nTextInput";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { Stack, useLocalSearchParams, router } from "expo-router";
 import { useSelector } from "react-redux";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -1102,31 +1103,19 @@ function RefereeCenterScreen() {
 
         {/* HÀNG 2: Nội dung trận */}
         <View style={styles.contentBlock}>
-          <Text
-            style={[styles.code, { color: T.text }]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
+          <MarqueeText style={[styles.code, { color: T.text }]}>
             {matchCode(m)}
-          </Text>
-          <Text
-            style={{ color: T.text }}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
+          </MarqueeText>
+          <MarqueeText style={{ color: T.text }}>
             {pairLabel(m?.pairA) !== "—"
               ? pairLabel(m?.pairA)
               : m?.meta?.mlp?.pairALabel || "—"}
-          </Text>
-          <Text
-            style={{ color: T.text }}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
+          </MarqueeText>
+          <MarqueeText style={{ color: T.text }}>
             {pairLabel(m?.pairB) !== "—"
               ? pairLabel(m?.pairB)
               : m?.meta?.mlp?.pairBLabel || "—"}
-          </Text>
+          </MarqueeText>
 
           {/* HIỆN TỈ SỐ SET */}
           {sets.length > 0 ? (

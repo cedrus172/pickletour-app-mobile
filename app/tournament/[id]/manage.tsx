@@ -29,6 +29,7 @@ import {
 } from "react-native";
 import { TextInput } from "@/components/ui/i18nTextInput";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { Stack, useLocalSearchParams, router } from "expo-router";
 import { useSelector } from "react-redux";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -1194,6 +1195,8 @@ const CourtPill = memo(({ name }) => {
           paddingHorizontal: 8,
           paddingVertical: 2,
           borderRadius: 999,
+          flexShrink: 1,
+          maxWidth: "100%",
         },
         IOS_26_LIQUID_GLASS_ENABLED && styles.glassPill,
       ]}
@@ -1202,9 +1205,9 @@ const CourtPill = memo(({ name }) => {
         dark={dark}
         tintColor={manageAccentTint(t.courtFg, dark, 0.16)}
       />
-      <Text style={{ color: t.courtFg, fontSize: 12 }} numberOfLines={1}>
+      <MarqueeText style={{ color: t.courtFg, fontSize: 12 }} containerStyle={{ flexShrink: 1 }}>
         {name}
-      </Text>
+      </MarqueeText>
     </View>
   ) : null;
 });
@@ -1510,7 +1513,7 @@ const MatchRowCard = memo(function MatchRowCard({
           accessibilityLabel={`Chọn trận ${matchCode(match)}`} style={styles.manageSelectBox}>
           <MaterialIcons name={selected ? "check-box" : "check-box-outline-blank"} size={22} color={selected ? colors.primary : colors.text} />
         </Pressable>
-        <Text numberOfLines={1} style={{ flex: 1, color: t.muted, fontSize: 13, minWidth: 0 }}>{matchCode(match)}</Text>
+        <MarqueeText containerStyle={{ flex: 1, minWidth: 0 }} style={{ color: t.muted, fontSize: 13 }}>{matchCode(match)}</MarqueeText>
         <StatusPill status={match?.status} />
       </View>
       <View testID="manage-match-teams">
@@ -1520,7 +1523,7 @@ const MatchRowCard = memo(function MatchRowCard({
               <Text style={{ color: colors.text, fontWeight: "700", fontSize: 12 }}>{side}</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text style={{ color: colors.text, fontSize: 14 }} numberOfLines={2}>{teamLabel(match, side)}</Text>
+              <MarqueeText style={{ color: colors.text, fontSize: 14 }}>{teamLabel(match, side)}</MarqueeText>
               {(index === 0 ? busyCourtA : busyCourtB) ? <BusyChip court={index === 0 ? busyCourtA : busyCourtB} /> : null}
             </View>
             <View style={styles.manageScoreColumns} accessibilityLabel={`Điểm đội ${side}: ${inlineScores ? scoreColumns.map((game) => game[index]).join(", ") : "—"}`}>
@@ -2879,12 +2882,12 @@ function ManageScreen() {
               flexWrap: "wrap",
             }}
           >
-            <Text
+            <MarqueeText
               style={[styles.bracketTitle, { color: colors.text }]}
-              numberOfLines={1}
+              containerStyle={{ flexShrink: 1, maxWidth: "100%" }}
             >
               {b?.name || "Bracket"}
-            </Text>
+            </MarqueeText>
             <Pill label={TYPE_LABEL(b?.type)} />
             {typeof b?.stage === "number" ? (
               <Pill label={`Stage ${b.stage}`} />

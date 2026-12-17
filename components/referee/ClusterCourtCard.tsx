@@ -2,6 +2,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { MaterialIcons } from "@expo/vector-icons";
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
@@ -65,20 +66,13 @@ export default function ClusterCourtCard({
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           {showClusterName && clusterName ? (
-            <Text
-              numberOfLines={1}
-              style={{ color: C.sub, fontSize: 11, marginBottom: 2 }}
-            >
+            <MarqueeText style={{ color: C.sub, fontSize: 11, marginBottom: 2 }}>
               {clusterName}
-            </Text>
+            </MarqueeText>
           ) : null}
-          <Text
-            numberOfLines={1}
-            style={{ color: C.text, fontSize: 15, fontWeight: "800" }}
-          >
-            {station?.name || "Sân"}
-            {station?.code ? ` · ${station.code}` : ""}
-          </Text>
+          <MarqueeText style={{ color: C.text, fontSize: 15, fontWeight: "800" }}>
+            {`${station?.name || "Sân"}${station?.code ? ` · ${station.code}` : ""}`}
+          </MarqueeText>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View
@@ -135,15 +129,11 @@ export default function ClusterCourtCard({
           })}
         >
           {cm?.tournament?.name ? (
-            <Text
-              numberOfLines={1}
-              style={{ color: C.sub, fontSize: 11, marginBottom: 6 }}
-            >
-              {cm.tournament.name}
-              {cm?.displayCode || cm?.code
-                ? ` · ${cm.displayCode || cm.code}`
-                : ""}
-            </Text>
+            <MarqueeText style={{ color: C.sub, fontSize: 11, marginBottom: 6 }}>
+              {`${cm.tournament.name}${
+                cm?.displayCode || cm?.code ? ` · ${cm.displayCode || cm.code}` : ""
+              }`}
+            </MarqueeText>
           ) : null}
           <View
             style={{
@@ -154,14 +144,10 @@ export default function ClusterCourtCard({
             }}
           >
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                numberOfLines={1}
-                style={{ color: C.text, fontSize: 14, fontWeight: "700" }}
-              >
+              <MarqueeText style={{ color: C.text, fontSize: 14, fontWeight: "700" }}>
                 {aName}
-              </Text>
-              <Text
-                numberOfLines={1}
+              </MarqueeText>
+              <MarqueeText
                 style={{
                   color: C.text,
                   fontSize: 14,
@@ -170,7 +156,7 @@ export default function ClusterCourtCard({
                 }}
               >
                 {bName}
-              </Text>
+              </MarqueeText>
             </View>
             {scoreText(cm) ? (
               <Text style={{ color: C.primary, fontSize: 18, fontWeight: "900" }}>

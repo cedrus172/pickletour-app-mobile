@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { MaterialIcons, Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -196,12 +197,9 @@ export default function RefereeClustersScreen() {
             <MaterialIcons name="sports-tennis" size={24} color={dot} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              numberOfLines={1}
-              style={{ color: C.text, fontSize: 16, fontWeight: "800" }}
-            >
+            <MarqueeText style={{ color: C.text, fontSize: 16, fontWeight: "800" }}>
               {item?.name || "Cụm sân"}
-            </Text>
+            </MarqueeText>
             {item?.venueName ? (
               <Text
                 numberOfLines={1}
