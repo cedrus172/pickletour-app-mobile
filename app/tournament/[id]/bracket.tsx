@@ -862,6 +862,10 @@ function computeGroupTablesForBracket(bracket, matches, eventType, tiebreakByDra
   const PWIN = bracket?.config?.roundRobin?.points?.win ?? 3;
   const PDRAW = bracket?.config?.roundRobin?.points?.draw ?? 1;
   const PLOSS = bracket?.config?.roundRobin?.points?.loss ?? 0;
+  // Đối đầu trực tiếp (giống backend autoFeedGroupRank + web). Thiếu trường = bật;
+  // nhánh bảng cũ được đặt false tường minh ở CSDL.
+  const useHeadToHead = bracket?.config?.roundRobin?.headToHead !== false;
+  const h2hWins = new Map(); // "bảng|đội thắng|đội thua" → số trận
   const drawResults = Array.isArray(bracket?.tiebreakResults)
     ? bracket.tiebreakResults
     : [];
@@ -938,11 +942,15 @@ function computeGroupTablesForBracket(bracket, matches, eventType, tiebreakByDra
       rowB.loss += 1;
       rowA.pts += PWIN;
       rowB.pts += PLOSS;
+      const hk = `${ga}|${aId}|${bId}`;
+      h2hWins.set(hk, (h2hWins.get(hk) || 0) + 1);
     } else if (winner === "B") {
       rowB.win += 1;
       rowA.loss += 1;
       rowB.pts += PWIN;
       rowA.pts += PLOSS;
+      const hk = `${gb}|${bId}|${aId}`;
+      h2hWins.set(hk, (h2hWins.get(hk) || 0) + 1);
     } else {
       rowA.draw += 1;
       rowB.draw += 1;
@@ -967,7 +975,8 @@ function computeGroupTablesForBracket(bracket, matches, eventType, tiebreakByDra
       return nx0.localeCompare(ny0);
     }
     // Cùng thứ tự với backend khi đẩy đội vào vòng knock-out
-    // (autoFeedGroupRank): điểm → hiệu số điểm → tổng điểm ghi được.
+    // (autoFeedGroupRank): điểm → hiệu số điểm → tổng điểm ghi được
+    // (đối đầu trực tiếp cho cụm đúng 2 đội áp sau khi sort, bên dưới).
     // Không xét hiệu số ván: trận 1 ván thì nó = thắng − thua, giữa giải sẽ
     // dìm đội đã đá nhiều trận hơn dù hiệu số điểm cao hơn.
     if (y.pointDiff !== x.pointDiff) return y.pointDiff - x.pointDiff;
@@ -988,6 +997,26 @@ function computeGroupTablesForBracket(bracket, matches, eventType, tiebreakByDra
       r.pointDiff = r.pf - r.pa;
     });
     const rows = filteredRows.sort(cmpForGroup(key));
+    // ĐÚNG 2 đội bằng điểm → đội thắng trận giữa hai đội xếp trên; từ 3 đội giữ thứ tự hiệu số.
+    if (useHeadToHead && !tiebreakByDraw) {
+      let i = 0;
+      while (i < rows.length) {
+        let j = i;
+        while (j + 1 < rows.length && rows[j + 1].pts === rows[i].pts) j++;
+        if (j === i + 1) {
+          const first = String(rows[i].id);
+          const second = String(rows[j].id);
+          const firstWins = h2hWins.get(`${key}|${first}|${second}`) || 0;
+          const secondWins = h2hWins.get(`${key}|${second}|${first}`) || 0;
+          if (secondWins > firstWins) {
+            const tmp = rows[i];
+            rows[i] = rows[j];
+            rows[j] = tmp;
+          }
+        }
+        i = j + 1;
+      }
+    }
     if (tiebreakByDraw) {
       let i = 0;
       while (i < rows.length) {
