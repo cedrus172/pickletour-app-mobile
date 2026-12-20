@@ -13,6 +13,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image as ExpoImage } from "expo-image";
 import { getPlayerDisplayName } from "@/utils/matchDisplay";
@@ -548,12 +549,21 @@ function TeamRow({ side, team, score, isWinner, isLive, isDark, compact }: {
           (roster.length ? roster : [{ name }]).map((player, index) => (
             <View key={index} style={sharedStyles.playerRow}>
               <PlayerAvatar player={player} />
-              <Text numberOfLines={compact ? 0 : 1} style={{
-                flex: 1, color: isWinner ? winColor : foreground, fontSize: 12,
-                lineHeight: 16, fontWeight: isWinner ? "800" : "600",
-              }}>
-                {player.name}
-              </Text>
+              {compact ? (
+                <Text style={{
+                  flex: 1, color: isWinner ? winColor : foreground, fontSize: 12,
+                  lineHeight: 16, fontWeight: isWinner ? "800" : "600",
+                }}>
+                  {player.name}
+                </Text>
+              ) : (
+                <MarqueeText style={{
+                  flex: 1, color: isWinner ? winColor : foreground, fontSize: 12,
+                  lineHeight: 16, fontWeight: isWinner ? "800" : "600",
+                }}>
+                  {player.name}
+                </MarqueeText>
+              )}
             </View>
           ))
         )}

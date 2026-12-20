@@ -6,6 +6,7 @@ import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import {
   PlayerAvatar,
   courtNameOf,
@@ -152,9 +153,9 @@ function Team({ team, score, isWinner, lead, P }: {
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             {players.map((p, i) => (
-              <Text key={i} numberOfLines={1} style={{ color: P.text, fontSize: 15, fontWeight: isWinner ? "700" : "500" }}>
+              <MarqueeText key={i} style={{ color: P.text, fontSize: 15, fontWeight: isWinner ? "700" : "500" }}>
                 {p.name}
-              </Text>
+              </MarqueeText>
             ))}
           </View>
         </>

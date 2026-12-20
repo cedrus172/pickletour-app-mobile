@@ -13,6 +13,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { Text } from "@/components/ui/i18nText";
+import MarqueeText from "@/components/ui/MarqueeText";
 import { LinearGradient } from "expo-linear-gradient";
 import { rgba, darken, lighten } from "./ModernBracketShared";
 
@@ -253,8 +254,7 @@ function ModernGroupMatchCard({
         ]}
       >
         <TeamAvatar name={name} muted={ph} />
-        <Text
-          numberOfLines={1}
+        <MarqueeText
           style={{
             flex: 1,
             fontSize: 13,
@@ -274,7 +274,7 @@ function ModernGroupMatchCard({
           }}
         >
           {name}
-        </Text>
+        </MarqueeText>
         {scoreVal != null && (
           <View
             style={[
@@ -479,8 +479,7 @@ function ModernStandingRowRN({
         </View>
       )}
       <TeamAvatar name={row.name} size={22} muted={isPlaceholderName(row.name)} />
-      <Text
-        numberOfLines={1}
+      <MarqueeText
         style={{
           flex: 1,
           fontSize: 13,
@@ -495,7 +494,7 @@ function ModernStandingRowRN({
         }}
       >
         {row.name}
-      </Text>
+      </MarqueeText>
       {(row as any).pendingTiebreak && (
         <View
           style={{
