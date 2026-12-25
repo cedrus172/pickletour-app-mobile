@@ -121,3 +121,85 @@ export function salesReportHtml(venue: Venue, date: string, sales: Sale[], grand
   `;
   return shell(body);
 }
+
+export type InvoiceLine = { name: string; detail?: string; price: number; qty: number; total: number };
+export type Invoice = {
+  id: string;
+  refId: string;
+  type: "court" | "sale" | "package" | "event";
+  code: string;
+  issuedAt: string;
+  status: "paid" | "unpaid" | "cancelled";
+  amount: number;
+  method: "" | "cash" | "transfer" | "package";
+  paidAt: string | null;
+  customer: { name: string; phone: string; avatar: string; kind: string };
+  title: string;
+  lines: InvoiceLine[];
+  discount: number;
+  promoCode?: string;
+  note?: string;
+  proofUrl?: string;
+  staff?: string;
+  eventId?: string;
+  booking?: { status: string; startAt: string; endAt: string; court: string };
+  clubBill?: { status: string; rejectReason: string } | null;
+  refund?: { settled: string; amount: number } | null;
+};
+
+const INVOICE_STATUS_TEXT = { paid: "ĐÃ THANH TOÁN", unpaid: "CHƯA THANH TOÁN", cancelled: "ĐÃ HUỶ" };
+
+/** Hoá đơn dùng chung cho tiền sân, bán hàng, gói/thẻ, vé sự kiện. */
+export function invoiceHtml(venue: Venue, inv: Invoice): string {
+  const lines = inv.lines
+    .map(
+      (l) => `<tr>
+        <td class="name">${esc(l.name)}<div class="sm muted">${l.detail ? esc(l.detail) : fmtVND(l.price)}</div></td>
+        <td class="qty">${l.qty}</td>
+        <td class="amt">${fmtVND(l.total)}</td>
+      </tr>`,
+    )
+    .join("");
+  return shell(`
+    <h1>${esc(venue.name || "PickleTour")}</h1>
+    ${venue.address ? `<div class="center sm muted">${esc([venue.address, venue.province].filter(Boolean).join(", "))}</div>` : ""}
+    ${venue.phone ? `<div class="center sm muted">ĐT: ${esc(venue.phone)}</div>` : ""}
+    <div class="dash"></div>
+    <div class="center md" style="font-weight:700">HOÁ ĐƠN THANH TOÁN</div>
+    <div class="row sm muted" style="margin-top:4px"><span>Số: ${esc(inv.code)}</span><span>${dt(inv.issuedAt)}</span></div>
+    ${inv.customer.name ? `<div class="sm muted">Khách: ${esc(inv.customer.name)}${inv.customer.phone ? ` · ${esc(inv.customer.phone)}` : ""}</div>` : ""}
+    <div class="dash"></div>
+    <table><tbody>${lines}</tbody></table>
+    ${inv.discount > 0 ? `<div class="row md"><span>Giảm giá${inv.promoCode ? ` (${esc(inv.promoCode)})` : ""}</span><span>-${fmtVND(inv.discount)}</span></div>` : ""}
+    <div class="dash"></div>
+    <div class="row total"><span>TỔNG CỘNG</span><span>${fmtVND(inv.amount)}</span></div>
+    ${inv.method ? `<div class="row sm muted" style="margin-top:4px"><span>Thanh toán</span><span>${PAY_LABEL[inv.method]}</span></div>` : ""}
+    <div class="center md" style="font-weight:700;margin-top:8px">${INVOICE_STATUS_TEXT[inv.status]}</div>
+    ${inv.note ? `<div class="sm muted" style="margin-top:6px">Ghi chú: ${esc(inv.note)}</div>` : ""}
+    <div class="foot">Cảm ơn quý khách!<br/>Powered by PickleTour</div>
+  `);
+}
+
+/** Bảng kê hoá đơn trong một khoảng ngày. */
+export function invoiceReportHtml(venue: Venue, period: string, items: Invoice[], paidTotal: number, unpaidTotal: number): string {
+  const rows = items
+    .map(
+      (i) => `<tr>
+        <td class="name">${esc(i.code)}<div class="sm muted">${dt(i.issuedAt)}${i.customer.name ? ` · ${esc(i.customer.name)}` : ""}</div><div class="sm muted">${esc(i.title)}</div></td>
+        <td class="amt">${fmtVND(i.amount)}<div class="sm muted">${i.status === "paid" ? PAY_LABEL[i.method] || "" : i.status === "unpaid" ? "Chưa thu" : "Đã huỷ"}</div></td>
+      </tr>`,
+    )
+    .join("");
+  return shell(`
+    <h1>${esc(venue.name || "PickleTour")}</h1>
+    <div class="center md" style="font-weight:700; margin-top:6px">BẢNG KÊ HOÁ ĐƠN</div>
+    <div class="center sm muted">${esc(period)}</div>
+    <div class="dash"></div>
+    <table><tbody>${rows || '<tr><td class="center muted sm">Không có hoá đơn</td></tr>'}</tbody></table>
+    <div class="dash"></div>
+    <div class="row sm muted"><span>Số hoá đơn</span><span>${items.length}</span></div>
+    <div class="row md"><span>Chưa thu</span><span>${fmtVND(unpaidTotal)}</span></div>
+    <div class="row total"><span>ĐÃ THU</span><span>${fmtVND(paidTotal)}</span></div>
+    <div class="foot">Powered by PickleTour</div>
+  `);
+}

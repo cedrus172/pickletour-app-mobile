@@ -133,6 +133,22 @@ export const venueOwnerApiSlice = apiSlice.injectEndpoints({
       query: ({ venueId, saleId }) => ({ url: `/api/venues/${venueId}/sales/${saleId}/club-paid`, method: "POST" }),
       invalidatesTags: (r, e, a) => [{ type: "Venue", id: `SALES-${a.venueId}` }],
     }),
+    // Hoá đơn: gộp tiền sân, bán hàng, gói/thẻ, vé sự kiện
+    listVenueInvoices: builder.query({
+      query: ({ venueId, from, to, type, status, q }) => {
+        const params = { from, to };
+        if (type) params.type = type;
+        if (status) params.status = status;
+        if (q) params.q = q;
+        return { url: `/api/venues/${venueId}/invoices`, params };
+      },
+      keepUnusedDataFor: 30,
+      providesTags: (r, e, a) => [
+        { type: "Venue", id: `SALES-${a.venueId}` },
+        { type: "Venue", id: `PUR-${a.venueId}` },
+        { type: "Booking", id: `VENUE-${a.venueId}` },
+      ],
+    }),
     // Gói giờ / thẻ tháng (chủ sân)
     listPackagesOwner: builder.query({
       query: (venueId) => ({ url: `/api/venues/${venueId}/packages?all=1` }),
@@ -196,6 +212,7 @@ export const {
   useDeleteSaleMutation,
   useSearchPosCustomersQuery,
   useMarkClubBillPaidMutation,
+  useListVenueInvoicesQuery,
   useListPackagesOwnerQuery,
   useCreatePackageMutation,
   useUpdatePackageMutation,

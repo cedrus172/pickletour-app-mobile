@@ -57,7 +57,15 @@ export const bookingsApiSlice = apiSlice.injectEndpoints({
       ],
     }),
     approveBooking: builder.mutation({
-      query: ({ id }) => ({ url: `/api/bookings/${id}/approve`, method: "PATCH" }),
+      query: ({ id, method }) => ({ url: `/api/bookings/${id}/approve`, method: "PATCH", body: { method } }),
+      invalidatesTags: (r, e, arg) => [
+        { type: "Booking", id: arg.id },
+        { type: "Booking", id: `VENUE-${arg.venueId || ""}` },
+      ],
+    }),
+    // Ghi nhận đã thu cho lượt đã xác nhận (đặt hộ, trả tại sân); lượt chờ duyệt dùng approveBooking
+    setBookingPayment: builder.mutation({
+      query: ({ id, status, method }) => ({ url: `/api/bookings/${id}/payment`, method: "PATCH", body: { status, method } }),
       invalidatesTags: (r, e, arg) => [
         { type: "Booking", id: arg.id },
         { type: "Booking", id: `VENUE-${arg.venueId || ""}` },
@@ -127,6 +135,7 @@ export const {
   useUpdateBookingStatusMutation,
   useSubmitPaymentProofMutation,
   useApproveBookingMutation,
+  useSetBookingPaymentMutation,
   useRejectBookingMutation,
   useCheckInBookingMutation,
   useGetVenueRevenueQuery,
